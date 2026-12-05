@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sxs-bot"
+version = "0.2.3"
+description = "Discord tournament team organizer"
+requires-python = ">=3.10"
+dependencies = ["discord.py>=2.4,<3"]
+
+[project.scripts]
+sxs-bot = "tournament_bot.main:main"
+
+[tool.setuptools.packages.find]
+include = ["tournament_bot*"]
