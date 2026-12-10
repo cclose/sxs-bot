@@ -215,6 +215,15 @@ class SettingsService:
     def __init__(self, repo):
         self.repo = repo
 
+    def snapshot(self, server_id):
+        self.seed(server_id)
+        with self.repo.read() as db:
+            definitions = [(r['kind'], r['name']) for r in db.execute('SELECT kind, name FROM definitions WHERE server_id=? ORDER BY kind, name', (server_id,))]
+            icons = [(r['class_name'], r['emoji']) for r in db.execute('SELECT class_name, emoji FROM class_icons WHERE server_id=? ORDER BY class_name', (server_id,))]
+            tournaments = [(r['name'], r['team_size'], r['status']) for r in db.execute('SELECT name, team_size, status FROM tournaments WHERE server_id=? ORDER BY name', (server_id,))]
+            role = db.execute('SELECT role_id FROM bot_admin_roles WHERE server_id=?', (server_id,)).fetchone()
+        return definitions, icons, tournaments, role[0] if role else None
+
     def seed(self, server_id):
         with self.repo.transaction() as db:
             if not db.execute('INSERT OR IGNORE INTO seeded VALUES(?)', (server_id,)).rowcount:

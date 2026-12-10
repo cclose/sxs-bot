@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sxs-bot"
-version = "0.2.4"
+version = "0.2.8"
 description = "Discord tournament team organizer"
 requires-python = ">=3.10"
 dependencies = ["discord.py>=2.4,<3"]

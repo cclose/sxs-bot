@@ -20,36 +20,52 @@ async def context_server_id(interaction):
 
 @app_commands.command(name='guide', description='Get a private guide to using the bot')
 async def guide(interaction: discord.Interaction):
-    await interaction.response.send_message(
-        '**SxS Bot — quick guide**\n'
-        'In DMs, use `/preferences server` to choose a shared server and `/profiles list` to see your profiles.\n'
-        '**Get started**\n'
-        '`/profile set` — set your game name, class, power (like `2.5M`), guild, and server.\n'
-        '`/profile roles` — pick your roles.\n'
-        '`/tournament list` — see the available tournaments.\n\n'
-        '**Looking for a team?**\n'
-        '`/queue join` — join a tournament queue.\n'
-        '`/queue list` — see who is looking.\n'
-        '`/queue leave` — leave the queue.\n\n'
-        '**Building a team?**\n'
-        '`/team create` — create a team and become its captain.\n'
-        '`/team add` — add a player to your team.\n'
-        '`/team list` — see teams and open spots.\n'
-        '`/team leave` — leave your team.\n\n'
-        '**Settings managers**\n'
-        'Admins and members with Manage Channel permission here can add game guilds and servers with `/settings add`: choose `guild` or `server` '
-        'for kind and enter a name. Admins can use `/roulette preview` and `/roulette confirm` '
-        'to make random teams from the queue.',
-        ephemeral=True,
-    )
+    if not interaction.guild_id:
+        message = (
+            '**SxS Bot — DM guide**\n'
+            '**Choose a server**\n'
+            '`/preferences server` — select a server you share with the bot.\n'
+            '`/preferences show` — check your selection.\n'
+            '`/profiles list` — see your profiles across shared servers.\n\n'
+            '**Your selected server**\n'
+            '`/profile set` — update your game name, class, power, game guild, and game server.\n'
+            '`/profile roles` — choose your roles.\n'
+            '`/profile show` — view your own profile.\n'
+            '`/team list` — see a tournament’s teams.\n\n'
+            'Profiles are separate for each Discord server. The bot checks your membership in the selected server. '
+            'Use a server channel for tournament and queue commands, team changes, and profile deletion.'
+        )
+    else:
+        message = (
+            '**SxS Bot — server guide**\n'
+            '**Get started**\n'
+            '`/profile set` — set your game name, class, power (like `2.5M`), guild, and server.\n'
+            '`/profile roles` — pick your roles.\n'
+            '`/profile show` — view a profile; `/profile delete` removes yours.\n'
+            '`/tournament list` — see the available tournaments.\n\n'
+            '**Looking for a team?**\n'
+            '`/queue join` — join a tournament queue.\n'
+            '`/queue list` — see who is looking.\n'
+            '`/queue leave` — leave the queue.\n\n'
+            '**Building a team?**\n'
+            '`/team create` — create a team and become its captain.\n'
+            '`/team add` — add a player to your team.\n'
+            '`/team list` — see teams and open spots.\n'
+            '`/team remove` — remove a player; `/team leave` — leave your team.\n\n'
+            '**Settings managers**\n'
+            'Bot admins can manage definitions with `/settings`, assign captains with `/team captain`, '
+            'and use `/roulette preview` and `/roulette confirm` to form random or balanced teams.\n\n'
+            'In a DM with the bot, use `/guide` for profile and server-selection commands.'
+        )
+    await interaction.response.send_message(message, ephemeral=True)
 
 
-def admin(interaction):
-    return can_manage_settings(interaction)
+async def admin(interaction):
+    return await can_manage_settings(interaction)
 
 
-def require_admin(interaction):
-    if not admin(interaction):
+async def require_admin(interaction):
+    if not await admin(interaction):
         raise DomainError('You need the bot admin role, Manage Channel here, or server Administrator permission.')
 
 
@@ -57,14 +73,18 @@ def mentions(ids):
     return ', '.join(f'<@{player_id}>' for player_id in ids) or 'None'
 
 
+def class_icon(character_class, icons, guild):
+    emoji_name = icons.get((character_class or '').casefold(), '')
+    emoji = discord.utils.get(guild.emojis, name=emoji_name) if guild and emoji_name else None
+    return f'{emoji} ' if emoji else ''
+
+
 def team_lines(teams, players, icons, guild):
     def format_player(player_id):
         p = players.get(player_id)
         if not p:
             return f'<@{player_id}>' if player_id > 0 else 'Unknown player'
-        emoji_name = icons.get(p.character_class.casefold(), '')
-        emoji = discord.utils.get(guild.emojis, name=emoji_name) if guild and emoji_name else None
-        prefix = f'{emoji} ' if emoji else ''
+        prefix = class_icon(p.character_class, icons, guild)
         name = discord.utils.escape_markdown(discord.utils.escape_mentions(p.game_name)) if p.game_name else (f'<@{player_id}>' if player_id > 0 else 'Unknown player')
         return f'{prefix}{name}' + (f' {p.power}' if p.power else '')
     return '\n\n'.join(f'**{discord.utils.escape_markdown(t.name)}**\n' + ('\n'.join(format_player(p) for p in t.players) or 'No players') for t in teams) or 'No teams yet.'
@@ -143,14 +163,20 @@ class ProfileCommands(Group):
 
     @app_commands.command(name='show', description='Show a player profile')
     async def show(self, interaction: discord.Interaction, player: discord.Member = None):
-        server_id = await context_server_id(interaction)
+        if interaction.guild_id:
+            guild = interaction.guild
+        else:
+            from .dm import selected_server
+            guild = await selected_server(interaction)
+        server_id = guild.id
         if not interaction.guild_id and player and player.id != interaction.user.id:
             raise DomainError('In DMs you can only view your own profile.')
         player = player or interaction.user
         p = self.service.get_player(server_id, player.id)
         if not p:
             raise DomainError('That player has not created a profile yet.')
-        await interaction.response.send_message(f'**{p.game_name or player.display_name}** — Class: {p.character_class or "—"}; Roles: {p.roles or "—"}; Power: {p.power if p.power is not None else "—"}; Guild: {p.guild or "—"}; Server: {p.server or "—"}')
+        icon = class_icon(p.character_class, self.settings.icons(server_id), guild)
+        await interaction.response.send_message(f'**{p.game_name or player.display_name}** — Class: {icon}{p.character_class or "—"}; Roles: {p.roles or "—"}; Power: {p.power if p.power is not None else "—"}; Guild: {p.guild or "—"}; Server: {p.server or "—"}')
 
 
 class TournamentCommands(Group):
@@ -184,7 +210,8 @@ class QueueCommands(Group):
     @app_commands.command(name='list', description='List queued players')
     async def list_queue(self, interaction: discord.Interaction, tournament: str):
         players = self.service.list_queue(interaction.guild_id, tournament)
-        lines = [f'<@{p["player_id"]}> — {p["game_name"] or "No profile"}; {p["character_class"] or "—"}; {p["roles"] or "—"}; power {p["power"] if p["power"] is not None else "—"}; guild {p["guild"] or "—"}; server {p["server"] or "—"}' for p in players]
+        icons = self.settings.icons(interaction.guild_id)
+        lines = [f'<@{p["player_id"]}> — {p["game_name"] or "No profile"}; {class_icon(p["character_class"], icons, interaction.guild)}{p["character_class"] or "—"}; {p["roles"] or "—"}; power {p["power"] if p["power"] is not None else "—"}; guild {p["guild"] or "—"}; server {p["server"] or "—"}' for p in players]
         await interaction.response.send_message('\n'.join(lines) or 'The queue is empty.')
 
 
@@ -201,18 +228,20 @@ class TeamCommands(Group):
 
     @app_commands.command(name='add', description='Add a player to your team')
     async def add(self, interaction: discord.Interaction, tournament: str, player: discord.Member, team: str = None):
-        if team and not admin(interaction):
+        is_admin = await admin(interaction)
+        if team and not is_admin:
             raise DomainError('Only bot admins can specify a team.')
         if player.bot:
             raise DomainError('Bots cannot join teams.')
-        result = self.service.add_player(interaction.guild_id, tournament, interaction.user.id, player.id, admin(interaction), team)
+        result = self.service.add_player(interaction.guild_id, tournament, interaction.user.id, player.id, is_admin, team)
         await interaction.response.send_message(f'{player.mention} was added to **{discord.utils.escape_markdown(result.name)}**. Use `/team leave` to leave.')
 
     @app_commands.command(name='remove', description='Remove a player from a team')
     async def remove(self, interaction: discord.Interaction, tournament: str, player: discord.Member, team: str = None):
-        if team and not admin(interaction):
+        is_admin = await admin(interaction)
+        if team and not is_admin:
             raise DomainError('Only bot admins can specify a team.')
-        self.service.remove_player(interaction.guild_id, tournament, interaction.user.id, player.id, admin(interaction), team)
+        self.service.remove_player(interaction.guild_id, tournament, interaction.user.id, player.id, is_admin, team)
         await interaction.response.send_message(f'{player.mention} was removed from the team.')
 
     @app_commands.command(name='leave', description='Leave your team')
@@ -231,13 +260,13 @@ class TeamCommands(Group):
 
     @app_commands.command(name='captain', description='Assign a team captain (bot admin only)')
     async def captain(self, interaction: discord.Interaction, tournament: str, team: str, player: discord.Member):
-        require_admin(interaction)
+        await require_admin(interaction)
         self.service.set_captain(interaction.guild_id, tournament, team, player.id)
         await interaction.response.send_message(f'{player.mention} is now captain of **{discord.utils.escape_markdown(team)}**.')
 
     @app_commands.command(name='disband', description='Disband a team (bot admin only)')
     async def disband(self, interaction: discord.Interaction, tournament: str, team: str):
-        require_admin(interaction)
+        await require_admin(interaction)
         self.service.disband(interaction.guild_id, tournament, team, actor_id=interaction.user.id)
         await interaction.response.send_message(f'Team **{discord.utils.escape_markdown(team)}** disbanded. Former members may join the queue.')
 
@@ -250,7 +279,7 @@ class RouletteCommands(Group):
 
     @app_commands.command(name='preview', description='Preview random or balanced teams (bot admin only)')
     async def preview(self, interaction: discord.Interaction, tournament: str, mode: Literal['random', 'balanced'] = 'random'):
-        require_admin(interaction)
+        await require_admin(interaction)
         groups, remaining = self.service.preview(interaction.guild_id, tournament, mode)
         lines = [f'Team {i}: {mentions(group)} (captain: <@{group[0]}>)' for i, group in enumerate(groups, 1)]
         if mode == 'balanced':
@@ -261,7 +290,7 @@ class RouletteCommands(Group):
 
     @app_commands.command(name='confirm', description='Create the previewed teams (bot admin only)')
     async def confirm(self, interaction: discord.Interaction, tournament: str):
-        require_admin(interaction)
+        await require_admin(interaction)
         self.service.confirm(interaction.guild_id, tournament)
         await interaction.response.send_message('Roulette teams created!\n' + render_teams(self.service, interaction, self.service.list_teams(interaction.guild_id, tournament)))
 
@@ -277,9 +306,9 @@ class ConfirmView(discord.ui.View):
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button):
         if interaction.user.id != self.user_id:
             return await interaction.response.send_message('This confirmation belongs to someone else.', ephemeral=True)
-        if self.admin_required and not admin(interaction):
+        if self.admin_required and not await admin(interaction):
             return await interaction.response.edit_message(content="Bot admin permission is required.", view=None)
-        if self.settings_manager_required and not can_manage_settings(interaction):
+        if self.settings_manager_required and not await can_manage_settings(interaction):
             return await interaction.response.edit_message(content='Manage Channel or Bot admin permission is required.', view=None)
         try:
             self.action()
@@ -328,18 +357,18 @@ class SettingsCommands(Group):
 
     @app_commands.command(name='list', description='List configured definitions')
     async def list_definitions(self, interaction: discord.Interaction, kind: str):
-        require_settings_manager(interaction)
+        await require_settings_manager(interaction)
         await interaction.response.send_message(', '.join(self.settings.names(interaction.guild_id, kind)) or 'No definitions.', ephemeral=True)
 
     @app_commands.command(name='add', description='Add a definition or tournament pool')
     async def add(self, interaction: discord.Interaction, kind: str, name: str, team_size: int = None):
-        require_settings_manager(interaction)
+        await require_settings_manager(interaction)
         self.settings.add(interaction.guild_id, kind, name, team_size, actor_id=interaction.user.id)
         await interaction.response.send_message('Definition added.', ephemeral=True)
 
     @app_commands.command(name='rename', description='Rename a definition')
     async def rename(self, interaction: discord.Interaction, kind: str, name: str, new_name: str):
-        require_settings_manager(interaction)
+        await require_settings_manager(interaction)
         if not new_name.strip() or len(new_name.strip()) > 100: raise DomainError('Provide a name of 1–100 characters.')
         try:
             self.settings.change(interaction.guild_id, kind, name, new_name.strip(), actor_id=interaction.user.id)
@@ -349,13 +378,13 @@ class SettingsCommands(Group):
 
     @app_commands.command(name='remove', description='Remove an unused definition')
     async def remove(self, interaction: discord.Interaction, kind: str, name: str):
-        require_settings_manager(interaction)
+        await require_settings_manager(interaction)
         self.settings.change(interaction.guild_id, kind, name, actor_id=interaction.user.id)
         await interaction.response.send_message('Definition removed.', ephemeral=True)
 
     @app_commands.command(name='bot-admin-role', description='Set or clear the Discord role for bot admins')
     async def bot_admin_role(self, interaction: discord.Interaction, role: discord.Role = None):
-        require_settings_manager(interaction)
+        await require_settings_manager(interaction)
         if role and role.is_default():
             raise DomainError('The @everyone role cannot be the bot admin role.')
         with self.service.repo.transaction() as db:
@@ -368,7 +397,7 @@ class SettingsCommands(Group):
 
     @app_commands.command(name='class-icon', description='Set a class emoji name')
     async def class_icon(self, interaction: discord.Interaction, character_class: str, emoji: str):
-        require_settings_manager(interaction)
+        await require_settings_manager(interaction)
         emoji = emoji.strip().strip(':')
         if not discord.utils.get(interaction.guild.emojis, name=emoji):
             raise DomainError('That emoji name was not found in this Discord server.')
@@ -377,13 +406,13 @@ class SettingsCommands(Group):
 
     @app_commands.command(name='team-size', description='Change a tournament pool team size')
     async def team_size(self, interaction: discord.Interaction, tournament: str, size: int):
-        require_settings_manager(interaction)
+        await require_settings_manager(interaction)
         self.settings.set_team_size(interaction.guild_id, tournament, size, actor_id=interaction.user.id)
         await interaction.response.send_message('Team size updated.', ephemeral=True)
 
     @app_commands.command(name='nuke', description='Remove a definition and its references')
     async def nuke(self, interaction: discord.Interaction, kind: str, name: str):
-        require_settings_manager(interaction)
+        await require_settings_manager(interaction)
         await interaction.response.send_message(f'Permanently remove {kind} {discord.utils.escape_mentions(name)} and its references? Tournament teams and queues will be deleted.', view=ConfirmView(interaction.user.id, lambda: self.settings.change(interaction.guild_id, kind, name, nuke=True, actor_id=interaction.user.id), settings_manager_required=True), ephemeral=True)
 
 
@@ -439,19 +468,19 @@ class TestCommands(Group):
 
     @app_commands.command(name='load_fixtures', description='Load sample player profiles')
     async def load_fixtures(self, interaction: discord.Interaction):
-        require_admin(interaction)
+        await require_admin(interaction)
         self.service.load(interaction.guild_id)
         await interaction.response.send_message('Sample profiles loaded. Use /test add_player to add them to your team.', ephemeral=True)
 
     @app_commands.command(name='load_team_fixtures', description='Load sample profiles and teams')
     async def load_team_fixtures(self, interaction: discord.Interaction):
-        require_admin(interaction)
+        await require_admin(interaction)
         self.service.load(interaction.guild_id, teams=True)
         await interaction.response.send_message('Loaded teams into Fixture Pool. Use /team list to view them.', ephemeral=True)
 
     @app_commands.command(name='add_player', description='Add a sample player to a team')
     async def add_player(self, interaction: discord.Interaction, tournament: str, player: str, team: str):
-        require_admin(interaction)
+        await require_admin(interaction)
         index = next((i for i, entry in enumerate(FIXTURES) if entry[0].casefold() == player.casefold()), None)
         if index is None: raise DomainError('Unknown fixture player.')
         if not PlayerService(self.service.repo).get_player(interaction.guild_id, -10001-index): raise DomainError('Load fixtures first.')
@@ -460,7 +489,7 @@ class TestCommands(Group):
 
     @app_commands.command(name='test_read_out', description='Preview hardcoded sample teams without saving')
     async def test_read_out(self, interaction: discord.Interaction):
-        require_admin(interaction)
+        await require_admin(interaction)
         from .models import Team
         roster = {-10001-i: Player(-10001-i, name, cls, power=power) for i, (name, cls, power) in enumerate(FIXTURES)}
         teams = [Team(i, 0, f'Team {chr(65+i)}', None, 4, [-10001-j for j in range(i*4, i*4+4)]) for i in range(3)]

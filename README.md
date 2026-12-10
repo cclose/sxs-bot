@@ -54,11 +54,11 @@ Profile fields are optional and may be updated individually. A player without a 
 
 ## Definitions and profiles
 
-Use `/guide` for a private quick guide to the bot's commands.
+Use `/guide` for a private quick guide tailored to server channels or DMs.
 
 Databases from before the definitions feature require a reset; current databases are preserved. Each Discord server gets default classes and roles, plus 4v4 and Nexus pools with four-person teams. Guilds and game servers start empty.
 
-Administrators and members with **Manage Channel** permission in the current channel can use `/settings list`, `/settings add`, `/settings rename`, and `/settings remove` with a definition kind. Settings still apply to the entire Discord server. Manage Roles alone does not grant this access. Adding a tournament requires `team_size`. `/settings nuke` explicitly confirms removal of in-use definitions and their references and rechecks permission; nuking a tournament deletes its teams and queue. `/tournament list` is available to players. The same bot admin access applies to roulette, test fixtures, and managing other teams. Configure a Discord role with `/settings bot-admin-role`; omit the role to clear it. Bot admins can change this setting. Manage Channel only applies in the channel where the command runs; the configured role applies across the server.
+The verified single Discord application owner has bot-admin access in every server where the bot is installed. Server administrators and members with **Manage Channel** permission in the current channel can also use `/settings list`, `/settings add`, `/settings rename`, and `/settings remove` with a definition kind. Settings still apply to the entire Discord server. Manage Roles alone does not grant this access. Adding a tournament requires `team_size`. `/settings nuke` explicitly confirms removal of in-use definitions and their references and rechecks permission; nuking a tournament deletes its teams and queue. `/tournament list` is available to players. The same bot admin access applies to roulette, test fixtures, and managing other teams. Configure a Discord role with `/settings bot-admin-role`; omit the role to clear it. Bot admins can change this setting. Manage Channel only applies in the channel where the command runs; the configured role applies across the server.
 
 Use `/profile set` to update individual fields and `/profile roles` to choose multiple roles. Power accepts a decimal and an optional k, M, B, T, Q, or Qi suffix. `/profile delete` requires confirmation and removes your profile and participation in all pools in that Discord server. Deadlines are not used.
 
@@ -66,7 +66,9 @@ Use `/profile set` to update individual fields and `/profile roles` to choose mu
 
 `/roulette preview` accepts a mode: `random` (the default) or `balanced`. Balanced mode tries several arrangements, prioritizing close known power totals, then role coverage and class variety. Missing or invalid legacy power is treated as unknown and triggers a warning. Players without profiles can still participate. Leftover players are randomly selected and remain in the queue; review the preview before confirming.
 
-Team lists show each player's game name, class emoji, and power. Default class emoji names are `SxS_Tank`, `SxS_Staff`, `SxS_Sword`, and `SxS_Healz`; upload those custom emoji to the Discord server for them to render. If an emoji is unavailable, the player is shown without one. Settings managers can change the mapping with `/settings class-icon`.
+Team lists, queue lists, and profile views show each player's class emoji when available. Default class emoji names are `SxS_Tank`, `SxS_Staff`, `SxS_Sword`, and `SxS_Healz`; upload those custom emoji to the Discord server for them to render. If an emoji is unavailable, the player is shown without one. Settings managers can change the mapping with `/settings class-icon`. In DMs, profile views use the selected server's icons.
+
+In a one-to-one DM with the bot, the application owner can use `!owner list` to see owner commands. Use `!owner servers` to find a server ID and `!owner settings <server_id>` to inspect its settings, including class icon mappings. This settings view is read-only.
 
 Admin-only `/test load_fixtures` loads sample profiles with reserved synthetic IDs, and `/test add_player` adds one by name to an existing team. `/test load_team_fixtures` creates those profiles and three teams in a separate `Fixture Pool`; remove that pool before loading it again. `/test test_read_out` displays hardcoded example teams without saving them. Sample players are not real Discord members and cannot be selected with the regular `/team add` member picker.
 

@@ -2,7 +2,7 @@ import copy
 import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import discord
 from discord import app_commands
@@ -28,6 +28,56 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.bot = TournamentBot(self.tmp.name + '/db')
+        self.bot.application_info = AsyncMock(return_value=SimpleNamespace(team=None, owner=SimpleNamespace(id=999)))
+
+    async def test_guide_matches_server_and_dm_contexts(self):
+        guide = self.bot.tree.get_command('guide')
+        server = interaction()
+        await guide.callback(server)
+        server_text = server.response.send_message.await_args.args[0]
+        self.assertIn('/queue join', server_text)
+        self.assertIn('/roulette preview', server_text)
+        self.assertNotIn('/preferences server', server_text)
+        self.assertTrue(server.response.send_message.await_args.kwargs['ephemeral'])
+        dm = interaction(server_id=None)
+        await guide.callback(dm)
+        dm_text = dm.response.send_message.await_args.args[0]
+        self.assertIn('/preferences server', dm_text)
+        self.assertIn('/profiles list', dm_text)
+        self.assertIn('/team list', dm_text)
+        self.assertNotIn('/queue join', dm_text)
+        self.assertTrue(dm.response.send_message.await_args.kwargs['ephemeral'])
+
+    async def test_class_icons_in_queue_and_profile_including_dm(self):
+        from tournament_bot.models import Player
+        from tournament_bot.services import PlayerService, TeamService
+        settings = SettingsService(self.bot.repo)
+        settings.seed(1)
+        PlayerService(self.bot.repo).set_player(1, Player(10, game_name='Hero', character_class='Knight'))
+        TeamService(self.bot.repo).join_queue(1, '4v4', 10)
+        class Emoji:
+            name = 'SxS_Tank'
+            def __str__(self): return '<:SxS_Tank:123>'
+        guild = SimpleNamespace(id=1, emojis=[Emoji()])
+        ctx = interaction()
+        ctx.guild = guild
+        ctx.user.display_name = 'Hero'
+        queue = self.bot.tree.get_command('queue').get_command('list')
+        await queue.callback(queue.binding, ctx, '4v4')
+        self.assertIn('<:SxS_Tank:123> Knight', ctx.response.send_message.await_args.args[0])
+        show = self.bot.tree.get_command('profile').get_command('show')
+        await show.callback(show.binding, ctx)
+        self.assertIn('<:SxS_Tank:123> Knight', ctx.response.send_message.await_args.args[0])
+        ctx.guild_id = None
+        with patch('tournament_bot.dm.selected_server', new=AsyncMock(return_value=guild)):
+            await show.callback(show.binding, ctx)
+        self.assertIn('<:SxS_Tank:123> Knight', ctx.response.send_message.await_args.args[0])
+        guild.emojis = []
+        ctx.guild_id = 1
+        await show.callback(show.binding, ctx)
+        self.assertIn('Class: Knight', ctx.response.send_message.await_args.args[0])
+        await queue.callback(queue.binding, ctx, '4v4')
+        self.assertIn('; Knight;', ctx.response.send_message.await_args.args[0])
 
     async def test_publish_all_subcommands_and_autocomplete(self):
         # Parse an API-shaped response through discord.py, to test both ends of
@@ -87,15 +137,15 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
     async def test_channel_manager_can_update_settings_only_in_allowed_channel(self):
         cmd = self.bot.tree.get_command('settings').get_command('add')
         allowed = interaction(manager=True)
-        self.assertTrue(can_manage_settings(allowed))
-        self.assertTrue(admin(allowed))
+        self.assertTrue(await can_manage_settings(allowed))
+        self.assertTrue(await admin(allowed))
         await cmd.callback(cmd.binding, allowed, 'guild', 'Eclipse', None)
         self.assertIn('Eclipse', SettingsService(self.bot.repo).names(1, 'guild'))
         for ctx in [interaction(), interaction(manage_roles=True), interaction(server_id=None, manager=True)]:
             ctx.client = self.bot
             with self.assertRaises(DomainError):
-                require_settings_manager(ctx)
-        self.assertTrue(can_manage_settings(interaction(administrator=True)))
+                await require_settings_manager(ctx)
+        self.assertTrue(await can_manage_settings(interaction(administrator=True)))
 
     async def test_nuke_rechecks_permission_at_confirmation(self):
         action = AsyncMock()  # Should never be called, even synchronously.
@@ -106,6 +156,32 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         action.assert_not_called()
         ctx.response.edit_message.assert_awaited_once()
 
+    async def test_application_owner_server_admin_and_confirmation_recheck(self):
+        ctx = interaction()
+        ctx.client = self.bot
+        self.bot.application_info.return_value.owner.id = ctx.user.id
+        command = self.bot.tree.get_command('settings').get_command('add')
+        await command.callback(command.binding, ctx, 'guild', 'Owner Guild', None)
+        self.assertIn('Owner Guild', SettingsService(self.bot.repo).names(1, 'guild'))
+        self.assertTrue(await admin(ctx))
+        ctx.guild_id = 2
+        self.assertTrue(await admin(ctx))
+        action = unittest.mock.Mock()
+        view = ConfirmView(ctx.user.id, action, settings_manager_required=True)
+        self.bot.application_info.return_value.owner.id = 999
+        await view.confirm.callback(ctx)
+        action.assert_not_called()
+        ctx.guild_id = None
+        self.bot.application_info.return_value.owner.id = ctx.user.id
+        self.assertFalse(await admin(ctx))
+
+    async def test_owner_lookup_failure_does_not_grant_admin(self):
+        ctx = interaction()
+        ctx.client = self.bot
+        response = SimpleNamespace(status=503, reason='Unavailable')
+        self.bot.application_info.side_effect = discord.HTTPException(response, 'Unavailable')
+        self.assertFalse(await admin(ctx))
+
     async def test_bot_admin_role_is_scoped_and_can_be_revoked(self):
         cmd = self.bot.tree.get_command('settings').get_command('bot-admin-role')
         manager = interaction(manager=True)
@@ -114,11 +190,11 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         member = interaction()
         member.client = self.bot
         member.user.roles = [role]
-        self.assertTrue(admin(member))
+        self.assertTrue(await admin(member))
         member.guild_id = 2
-        self.assertFalse(admin(member))
+        self.assertFalse(await admin(member))
         member.guild_id = 1
         await cmd.callback(cmd.binding, manager, None)
-        self.assertFalse(admin(member))
+        self.assertFalse(await admin(member))
         with self.assertRaises(DomainError):
             await cmd.callback(cmd.binding, manager, SimpleNamespace(is_default=lambda: True))

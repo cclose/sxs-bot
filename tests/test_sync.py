@@ -106,6 +106,25 @@ class OwnerTextSyncTests(unittest.IsolatedAsyncioTestCase):
         with self.bot.repo.read() as db:
             self.assertEqual(db.execute("SELECT actor_id FROM audit_events WHERE event_type='command_sync'").fetchone()[0], 42)
 
+    async def test_owner_list_and_server_settings(self):
+        from tournament_bot.owner import handle_owner
+        from tournament_bot.services import SettingsService
+        self.bot._connection._guilds[123] = SimpleNamespace(id=123, name='Example')
+        SettingsService(self.bot.repo).add(123, 'guild', 'Example Guild')
+        SettingsService(self.bot.repo).add(456, 'guild', 'Other Guild')
+        self.message.content = '!owner list'
+        await handle_owner(self.bot, self.message)
+        self.assertIn('!owner settings <server_id>', self.channel.send.await_args.args[0])
+        self.message.content = '!owner settings 123'
+        await handle_owner(self.bot, self.message)
+        output = self.channel.send.await_args.args[0]
+        self.assertIn('Example Guild', output)
+        self.assertIn('SxS_Tank', output)
+        self.assertNotIn('Other Guild', output)
+        self.message.content = '!owner settings 456'
+        await handle_owner(self.bot, self.message)
+        self.assertIn('not in that server', self.channel.send.await_args.args[0])
+
     async def test_other_users_and_non_private_contexts_are_ignored(self):
         from tournament_bot.owner import handle_owner
         self.message.author.id = 43

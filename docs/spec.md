@@ -45,7 +45,7 @@ Admin commands must allow an admin to identify the team being managed; captain c
 - Captains can add a queued player or another Discord server member who is not already on a team for that tournament. The added player is notified and can leave.
 - Teams cannot exceed the tournament's configured size. Removed players can join the queue themselves.
 - If a captain leaves, an admin must assign a replacement before further captain actions.
-- Bot admins can manage any team, assign captains, run roulette, and manage server definitions. Bot admins are server administrators, members with Manage Channel permission in the current channel, or members with the configured bot admin role. Bot admins can set or clear that role. Settings remain scoped to the Discord server. Players manage their own profiles and queue status; captains manage their own teams.
+- Bot admins can manage any team, assign captains, run roulette, and manage server definitions. Bot admins are the verified single application owner, server administrators, members with Manage Channel permission in the current channel, or members with the configured bot admin role. Bot admins can set or clear that role. Settings remain scoped to the Discord server. Players manage their own profiles and queue status; captains manage their own teams.
 - Roulette shuffles queued players into complete teams; leftovers remain queued. Each generated team gets a randomly selected captain.
 - Roulette requires a preview and confirmation. A queue change invalidates the preview and requires a new one.
 

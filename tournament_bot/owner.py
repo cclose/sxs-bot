@@ -6,6 +6,7 @@ from datetime import date
 import discord
 
 from .audit import AuditService
+from .services import SettingsService
 
 log = logging.getLogger(__name__)
 
@@ -26,7 +27,25 @@ async def handle_owner(client, message):
         return
     service = AuditService(client.repo)
     command = parts[1:]
-    if command == ['sync']:
+    if command == ['list']:
+        await message.channel.send('Owner commands:\n!owner list — show commands\n!owner status — connection status\n!owner servers — list server IDs\n!owner settings <server_id> — show server settings\n!owner stats — database counts\n!owner sync — sync global commands\n!owner audit [limit] — recent events (1–100)\n!owner audit archive — archive older events')
+    elif command[0] == 'settings':
+        if len(command) != 2 or not command[1].isascii() or not command[1].isdigit():
+            return await message.channel.send('Use !owner settings <server_id>. Find IDs with !owner servers.')
+        server_id = int(command[1])
+        guild = next((g for g in client.guilds if g.id == server_id), None)
+        if guild is None:
+            return await message.channel.send('The bot is not in that server. Use !owner servers to see available IDs.')
+        definitions, icons, tournaments, role = SettingsService(client.repo).snapshot(server_id)
+        lines = [f'Settings for {guild.name} ({server_id})', f'Bot admin role ID: {role or "None"}']
+        for kind in ('class', 'role', 'guild', 'server'):
+            lines.append(f'{kind.title()}s: ' + (', '.join(name for k, name in definitions if k == kind) or 'None'))
+        lines.append('Class icons: ' + (', '.join(f'{name}: {emoji}' for name, emoji in icons) or 'None'))
+        lines.append('Tournaments: ' + (', '.join(f'{name} (size {size}, {status})' for name, size, status in tournaments) or 'None'))
+        content = discord.utils.escape_mentions('\n'.join(lines))
+        for start in range(0, len(content), 1900):
+            await message.channel.send(content[start:start + 1900], allowed_mentions=discord.AllowedMentions.none())
+    elif command == ['sync']:
         try:
             synced = await client.tree.sync()
         except Exception as error:
