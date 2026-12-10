@@ -57,3 +57,12 @@ class SettingsTests(unittest.TestCase):
         with self.assertRaises(DomainError):
             self.teams.confirm(1, '4v4')
         self.assertEqual(len(self.teams.confirm(2, '4v4')), 1)
+
+    def test_add_class_rolls_back_if_icon_insert_fails(self):
+        with self.repo.transaction() as db:
+            db.execute("CREATE TRIGGER fail_icon BEFORE INSERT ON class_icons BEGIN SELECT RAISE(ABORT, 'failed'); END")
+        with self.assertRaises(DomainError):
+            self.settings.add(1, 'class', 'Prophet', class_role_name='Healer', class_icon_name='icon', actor_id=5)
+        self.assertNotIn('Prophet', self.settings.class_roles(1))
+        with self.repo.read() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM audit_events WHERE actor_id=5").fetchone()[0], 0)

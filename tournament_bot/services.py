@@ -246,7 +246,7 @@ class SettingsService:
                 return [r[0] for r in db.execute('SELECT name FROM tournaments WHERE server_id=? ORDER BY name', (server_id,))]
             return [r[0] for r in db.execute('SELECT name FROM definitions WHERE server_id=? AND kind=? ORDER BY name', (server_id, kind))]
 
-    def add(self, server_id, kind, name, size=None, actor_id=None, class_role_name=None):
+    def add(self, server_id, kind, name, size=None, actor_id=None, class_role_name=None, class_icon_name=None):
         self.seed(server_id)
         name = name.strip()
         if kind not in self.KINDS or not name or len(name) > 100:
@@ -256,6 +256,8 @@ class SettingsService:
             raise DomainError('Choose a class role: Healer, Fighter, Tank, or Mage.')
         if kind != 'class' and class_role_name is not None:
             raise DomainError('Class role is only used when adding a class.')
+        if kind != 'class' and class_icon_name is not None:
+            raise DomainError('Class icon is only used when adding a class.')
         try:
             with self.repo.transaction() as db:
                 if kind == 'tournament':
@@ -268,6 +270,8 @@ class SettingsService:
                     db.execute('INSERT INTO definitions VALUES(?,?,?)', (server_id, kind, name))
                     if kind == 'class':
                         db.execute('INSERT INTO class_role_assignments VALUES(?,?,?)', (server_id, name, role))
+                        if class_icon_name is not None:
+                            db.execute('INSERT INTO class_icons VALUES(?,?,?)', (server_id, name, class_icon_name))
                         db.execute('DELETE FROM previews WHERE tournament_id IN (SELECT id FROM tournaments WHERE server_id=?)', (server_id,))
                 db.execute('INSERT INTO audit_events(event_type,actor_id,server_id) VALUES(?,?,?)', ('settings_update', actor_id, server_id))
         except sqlite3.IntegrityError:

@@ -1,0 +1,53 @@
+version: '3'
+
+tasks:
+  default:
+    desc: List available tasks
+    cmds:
+      - task --list
+    silent: true
+
+  backup:
+    desc: Back up the live SQLite database to data/backups
+    preconditions:
+      - sh: command -v sqlite3 >/dev/null
+        msg: Install the sqlite3 command-line tool to back up the database.
+      - sh: test -f data/sxs-bot.sqlite3
+        msg: No database found at data/sxs-bot.sqlite3.
+    cmds:
+      - |
+        set -eu
+        umask 077
+        mkdir -p data/backups
+        backup=$(mktemp "data/backups/sxs-bot.sqlite3.$(date +%s).XXXXXX")
+        trap 'rm -f "$backup"' EXIT
+        sqlite3 -readonly data/sxs-bot.sqlite3 ".backup '$backup'"
+        sqlite3 "$backup" 'PRAGMA journal_mode=DELETE;' >/dev/null
+        test "$(sqlite3 -readonly "$backup" 'PRAGMA quick_check;')" = ok
+        trap - EXIT
+        printf 'Database backup: %s\n' "$backup"
+
+  deploy:
+    desc: Rebuild and start the bot from the current checkout
+    cmds:
+      - podman compose up -d --build
+
+  restart:
+    desc: Restart the bot without rebuilding
+    cmds:
+      - podman compose restart bot
+
+  logs:
+    desc: Follow bot logs
+    cmds:
+      - podman compose logs -f bot
+
+  status:
+    desc: Show container status
+    cmds:
+      - podman compose ps
+
+  test:
+    desc: Run the Python test suite
+    cmds:
+      - python -m unittest discover -s tests -v

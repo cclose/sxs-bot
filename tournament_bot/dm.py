@@ -104,4 +104,4 @@ class Profiles(app_commands.Group):
             player = service.get_player(guild.id, interaction.user.id)
             if player:
                 lines.append(f'{guild.name}: {player.game_name or "Unnamed"} — {player.character_class or "—"}, {player.roles or "—"}, {player.power or "—"}')
-        await interaction.response.send_message('\n'.join(lines) or 'No profiles found in shared servers.', ephemeral=True)
+        await interaction.response.send_message('\n'.join(lines) or 'No profiles found in shared servers.', ephemeral=True, allowed_mentions=discord.AllowedMentions.none())

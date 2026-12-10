@@ -100,6 +100,8 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         add = next(c for c in settings.options if c.name == 'add')
         class_role = next(p for p in add.options if p.name == 'class_role')
         self.assertEqual([c.value for c in class_role.choices], ['Healer', 'Fighter', 'Tank', 'Mage'])
+        icon = next(p for p in add.options if p.name == 'class_icon')
+        self.assertFalse(icon.required)
         assign = next(c for c in settings.options if c.name == 'class-role')
         role_option = next(p for p in assign.options if p.name == 'class_role')
         self.assertTrue(role_option.required)
@@ -133,6 +135,64 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                         await command.callback(command.binding, ctx, 'Sage', value)
                 self.assertNotIn(value, '\n'.join(logs.output))
         self.assertEqual(SettingsService(self.bot.repo).icons(1)['sage'], 'Animated')
+
+    async def test_add_class_with_optional_server_icon(self):
+        ctx = interaction(manager=True)
+        ctx.guild = SimpleNamespace(emojis=[SimpleNamespace(id=123, name='SxS_Healz')])
+        command = self.bot.tree.get_command('settings').get_command('add')
+        await command.callback(command.binding, ctx, 'class', 'Prophet', class_role='Healer', class_icon='<:SxS_Healz:123>')
+        settings = SettingsService(self.bot.repo)
+        self.assertEqual(settings.class_roles(1)['Prophet'], 'Healer')
+        self.assertEqual(settings.icons(1)['prophet'], 'SxS_Healz')
+        with self.assertRaises(DomainError):
+            await command.callback(command.binding, ctx, 'class', 'Invalid', class_role='Mage', class_icon='<:SxS_Healz:999>')
+        self.assertNotIn('Invalid', settings.class_roles(1))
+        with self.assertRaises(DomainError):
+            await command.callback(command.binding, ctx, 'guild', 'Invalid', class_icon='SxS_Healz')
+
+    async def test_class_settings_list_shows_icons_and_missing_icons(self):
+        class Emoji:
+            name = 'SxS_Healz'
+            def __str__(self): return '<:SxS_Healz:123>'
+        ctx = interaction(manager=True)
+        ctx.guild = SimpleNamespace(emojis=[Emoji()])
+        cmd = self.bot.tree.get_command('settings').get_command('list')
+        await cmd.callback(cmd.binding, ctx, 'class')
+        output = ctx.response.send_message.await_args.args[0]
+        self.assertIn('<:SxS_Healz:123> Sage (Healer)', output)
+        self.assertIn('[no icon] Paladin (Tank)', output)
+        self.assertIn('[icon unavailable: SxS_Tank] Knight (Tank)', output)
+
+    async def test_queue_team_and_roulette_displays_do_not_mention_players(self):
+        from tournament_bot.models import Player
+        from tournament_bot.services import PlayerService, TeamService
+        settings = SettingsService(self.bot.repo)
+        settings.seed(1)
+        players = PlayerService(self.bot.repo)
+        players.set_player(1, Player(10, game_name='Hero', character_class='Knight'))
+        teams = TeamService(self.bot.repo)
+        for player_id in (10, 11, 12, 13, 14):
+            teams.join_queue(1, '4v4', player_id)
+        ctx = interaction(manager=True)
+        ctx.guild = SimpleNamespace(emojis=[], get_member=lambda pid: SimpleNamespace(display_name='Friend') if pid == 11 else None)
+        queue = self.bot.tree.get_command('queue').get_command('list')
+        await queue.callback(queue.binding, ctx, '4v4')
+        output = ctx.response.send_message.await_args.args[0]
+        self.assertIn('Hero;', output)
+        self.assertIn('Friend;', output)
+        self.assertIn('Player 12;', output)
+        self.assertNotIn('<@', output)
+        self.assertFalse(ctx.response.send_message.await_args.kwargs['allowed_mentions'].users)
+        preview = self.bot.tree.get_command('roulette').get_command('preview')
+        await preview.callback(preview.binding, ctx, '4v4', 'random')
+        output = ctx.response.send_message.await_args.args[0]
+        self.assertIn('Hero', output)
+        self.assertNotIn('<@', output)
+        self.assertIn('captain:', output)
+        teams.confirm(1, '4v4')
+        team_list = self.bot.tree.get_command('team').get_command('list')
+        await team_list.callback(team_list.binding, ctx, '4v4')
+        self.assertNotIn('<@', ctx.response.send_message.await_args.args[0])
 
     async def test_old_remote_signature_is_rejected(self):
         # All command names match, but the mode option is stale/missing.

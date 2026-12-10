@@ -70,8 +70,13 @@ async def require_admin(interaction):
         raise DomainError('You need the bot admin role, Manage Channel here, or server Administrator permission.')
 
 
-def mentions(ids):
-    return ', '.join(f'<@{player_id}>' for player_id in ids) or 'None'
+def player_name(player_id, guild, game_name=None):
+    if game_name:
+        name = game_name
+    else:
+        member = guild.get_member(player_id) if guild and player_id > 0 else None
+        name = member.display_name if member else (f'Player {player_id}' if player_id > 0 else 'Unknown player')
+    return discord.utils.escape_markdown(discord.utils.escape_mentions(name))
 
 
 def class_icon(character_class, icons, guild):
@@ -80,13 +85,33 @@ def class_icon(character_class, icons, guild):
     return f'{emoji} ' if emoji else ''
 
 
+def resolve_class_icon(interaction, value):
+    value = value.strip()
+    custom = re.fullmatch(r'<a?:[A-Za-z0-9_]{2,32}:(\d{1,20})>', value)
+    name = re.fullmatch(r':?([A-Za-z0-9_]{2,32}):?', value)
+    if custom:
+        input_type = 'custom_emoji'
+        matched = discord.utils.get(interaction.guild.emojis, id=int(custom.group(1)))
+    elif name:
+        input_type = 'name'
+        matched = discord.utils.get(interaction.guild.emojis, name=name.group(1))
+    else:
+        input_type = 'other'
+        matched = None
+    log.info('Class icon lookup server_id=%s user_id=%s input_type=%s matched=%s',
+             interaction.guild_id, interaction.user.id, input_type, bool(matched))
+    if not matched:
+        raise DomainError('Use a custom emoji from this Discord server or its name (for example, SxS_Healz).')
+    return matched.name
+
+
 def team_lines(teams, players, icons, guild):
     def format_player(player_id):
         p = players.get(player_id)
         if not p:
-            return f'<@{player_id}>' if player_id > 0 else 'Unknown player'
+            return player_name(player_id, guild)
         prefix = class_icon(p.character_class, icons, guild)
-        name = discord.utils.escape_markdown(discord.utils.escape_mentions(p.game_name)) if p.game_name else (f'<@{player_id}>' if player_id > 0 else 'Unknown player')
+        name = player_name(player_id, guild, p.game_name)
         return f'{prefix}{name}' + (f' {p.power}' if p.power else '')
     return '\n\n'.join(f'**{discord.utils.escape_markdown(t.name)}**\n' + ('\n'.join(format_player(p) for p in t.players) or 'No players') for t in teams) or 'No teams yet.'
 
@@ -177,7 +202,7 @@ class ProfileCommands(Group):
         if not p:
             raise DomainError('That player has not created a profile yet.')
         icon = class_icon(p.character_class, self.settings.icons(server_id), guild)
-        await interaction.response.send_message(f'**{p.game_name or player.display_name}** — Class: {icon}{p.character_class or "—"}; Roles: {p.roles or "—"}; Power: {p.power if p.power is not None else "—"}; Guild: {p.guild or "—"}; Server: {p.server or "—"}')
+        await interaction.response.send_message(f'**{p.game_name or player.display_name}** — Class: {icon}{p.character_class or "—"}; Roles: {p.roles or "—"}; Power: {p.power if p.power is not None else "—"}; Guild: {p.guild or "—"}; Server: {p.server or "—"}', allowed_mentions=discord.AllowedMentions.none())
 
 
 class TournamentCommands(Group):
@@ -212,8 +237,8 @@ class QueueCommands(Group):
     async def list_queue(self, interaction: discord.Interaction, tournament: str):
         players = self.service.list_queue(interaction.guild_id, tournament)
         icons = self.settings.icons(interaction.guild_id)
-        lines = [f'<@{p["player_id"]}> — {p["game_name"] or "No profile"}; {class_icon(p["character_class"], icons, interaction.guild)}{p["character_class"] or "—"}; {p["roles"] or "—"}; power {p["power"] if p["power"] is not None else "—"}; guild {p["guild"] or "—"}; server {p["server"] or "—"}' for p in players]
-        await interaction.response.send_message('\n'.join(lines) or 'The queue is empty.')
+        lines = [f'{player_name(p["player_id"], interaction.guild, p["game_name"])}; {class_icon(p["character_class"], icons, interaction.guild)}{p["character_class"] or "—"}; {p["roles"] or "—"}; power {p["power"] if p["power"] is not None else "—"}; guild {p["guild"] or "—"}; server {p["server"] or "—"}' for p in players]
+        await interaction.response.send_message('\n'.join(lines) or 'The queue is empty.', allowed_mentions=discord.AllowedMentions.none())
 
 
 class TeamCommands(Group):
@@ -282,20 +307,22 @@ class RouletteCommands(Group):
     async def preview(self, interaction: discord.Interaction, tournament: str, mode: Literal['random', 'balanced'] = 'random'):
         await require_admin(interaction)
         groups, remaining = self.service.preview(interaction.guild_id, tournament, mode)
-        lines = [f'Team {i}: {mentions(group)} (captain: <@{group[0]}>)' for i, group in enumerate(groups, 1)]
+        queued = {p['player_id']: p for p in self.service.list_queue(interaction.guild_id, tournament)}
+        def name(player_id):
+            return player_name(player_id, interaction.guild, queued.get(player_id, {}).get('game_name'))
+        lines = [f'Team {i}: {", ".join(name(p) for p in group)} (captain: {name(group[0])})' for i, group in enumerate(groups, 1)]
         if mode == 'balanced':
-            queued = {p['player_id']: p for p in self.service.list_queue(interaction.guild_id, tournament)}
             if any(player_power(queued[p]['power']) is None for group in groups for p in group):
                 lines.append('Warning: some players have missing or invalid power, so power balance is incomplete.')
             if any(not queued[p]['class_role'] for group in groups for p in group):
                 lines.append('Warning: some players have an unknown class role; assign their class with /settings class-role.')
-        await interaction.response.send_message(f'**{mode.title()} preview**\n' + '\n'.join(lines) + f'\nRemaining in queue: {mentions(remaining)}', ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+        await interaction.response.send_message(f'**{mode.title()} preview**\n' + '\n'.join(lines) + f'\nRemaining in queue: {", ".join(name(p) for p in remaining) or "None"}', ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
     @app_commands.command(name='confirm', description='Create the previewed teams (bot admin only)')
     async def confirm(self, interaction: discord.Interaction, tournament: str):
         await require_admin(interaction)
         self.service.confirm(interaction.guild_id, tournament)
-        await interaction.response.send_message('Roulette teams created!\n' + render_teams(self.service, interaction, self.service.list_teams(interaction.guild_id, tournament)))
+        await interaction.response.send_message('Roulette teams created!\n' + render_teams(self.service, interaction, self.service.list_teams(interaction.guild_id, tournament)), allowed_mentions=discord.AllowedMentions.none())
 
 
 class ConfirmView(discord.ui.View):
@@ -363,15 +390,25 @@ class SettingsCommands(Group):
         await require_settings_manager(interaction)
         if kind == 'class':
             classes = self.settings.class_roles(interaction.guild_id)
-            result = ', '.join(f'{name} ({role or "unassigned"})' for name, role in classes.items())
+            icons = self.settings.icons(interaction.guild_id)
+            lines = []
+            for name, role in classes.items():
+                icon_name = icons.get(name.casefold())
+                icon = class_icon(name, icons, interaction.guild)
+                display_icon = icon.strip() if icon else (f'[icon unavailable: {icon_name}]' if icon_name else '[no icon]')
+                lines.append(f'{display_icon} {name} ({role or "unassigned"})')
+            result = '\n'.join(lines)
         else:
             result = ', '.join(self.settings.names(interaction.guild_id, kind))
         await interaction.response.send_message(result or 'No definitions.', ephemeral=True)
 
     @app_commands.command(name='add', description='Add a definition or tournament pool')
-    async def add(self, interaction: discord.Interaction, kind: str, name: str, team_size: int = None, class_role: Literal['Healer', 'Fighter', 'Tank', 'Mage'] = None):
+    async def add(self, interaction: discord.Interaction, kind: str, name: str, team_size: int = None, class_role: Literal['Healer', 'Fighter', 'Tank', 'Mage'] = None, class_icon: str = None):
         await require_settings_manager(interaction)
-        self.settings.add(interaction.guild_id, kind, name, team_size, actor_id=interaction.user.id, class_role_name=class_role)
+        if class_icon is not None and kind != 'class':
+            raise DomainError('Class icon is only used when adding a class.')
+        icon_name = resolve_class_icon(interaction, class_icon) if class_icon is not None else None
+        self.settings.add(interaction.guild_id, kind, name, team_size, actor_id=interaction.user.id, class_role_name=class_role, class_icon_name=icon_name)
         await interaction.response.send_message('Definition added.', ephemeral=True)
 
     @app_commands.command(name='class-role', description='Assign a class role to an existing class')
@@ -412,23 +449,8 @@ class SettingsCommands(Group):
     @app_commands.command(name='class-icon', description='Set a class icon using a server emoji or its name')
     async def class_icon(self, interaction: discord.Interaction, character_class: str, emoji: str):
         await require_settings_manager(interaction)
-        value = emoji.strip()
-        custom = re.fullmatch(r'<a?:[A-Za-z0-9_]{2,32}:(\d{1,20})>', value)
-        name = re.fullmatch(r':?([A-Za-z0-9_]{2,32}):?', value)
-        if custom:
-            input_type = 'custom_emoji'
-            matched = discord.utils.get(interaction.guild.emojis, id=int(custom.group(1)))
-        elif name:
-            input_type = 'name'
-            matched = discord.utils.get(interaction.guild.emojis, name=name.group(1))
-        else:
-            input_type = 'other'
-            matched = None
-        log.info('Class icon lookup server_id=%s user_id=%s input_type=%s matched=%s',
-                 interaction.guild_id, interaction.user.id, input_type, bool(matched))
-        if not matched:
-            raise DomainError('Use a custom emoji from this Discord server or its name (for example, SxS_Healz).')
-        self.settings.set_icon(interaction.guild_id, character_class, matched.name, actor_id=interaction.user.id)
+        icon_name = resolve_class_icon(interaction, emoji)
+        self.settings.set_icon(interaction.guild_id, character_class, icon_name, actor_id=interaction.user.id)
         await interaction.response.send_message('Class icon saved.', ephemeral=True)
 
     @app_commands.command(name='team-size', description='Change a tournament pool team size')

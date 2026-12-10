@@ -118,6 +118,7 @@ class OwnerTextSyncTests(unittest.IsolatedAsyncioTestCase):
         self.message.content = '!owner settings 123'
         await handle_owner(self.bot, self.message)
         output = self.channel.send.await_args.args[0]
+        self.assertIn('Classes: ', output)
         self.assertIn('Example Guild', output)
         self.assertIn('SxS_Tank', output)
         self.assertNotIn('Other Guild', output)

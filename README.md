@@ -50,6 +50,17 @@ The `data/` directory holds the database, its SQLite sidecar files, and `audit-a
 
 To update, back up the database and audit archives first, pull the desired commit, then run `docker compose up -d --build` and inspect the logs. Startup runs database migrations, so keep a matching database backup if you need to roll back. Use SQLite's backup API for a consistent backup while the bot is running, and back up `data/audit-archives/` as well. Alternatively, stop the bot before copying the entire `data/` directory. Store backups outside the host and test restoring them. When moving an existing installation, stop it and copy its database and associated SQLite sidecar files into `data/` as `sxs-bot.sqlite3` and move its `audit-archives/` alongside it. Do not run two bot instances against the same data.
 
+For Podman hosts, the optional [Task](https://taskfile.dev/) runner and the `sqlite3` command-line tool provide shortcuts from the project directory:
+
+```bash
+task backup   # Consistent database snapshot under data/backups/
+git pull      # Update the checkout when desired
+task deploy   # Rebuild and start the current checkout
+task logs     # Follow startup logs (Ctrl+C to stop following)
+```
+
+`task restart` restarts the existing container without rebuilding or pulling, `task status` shows containers, and `task test` runs the Python tests. `task` lists the available commands. The backup task verifies its database snapshot and works while the bot is running; `data/`, including `data/backups/`, is already ignored by Git. Back up `data/audit-archives/` separately and copy both backups off the host. Deployment does not automatically pull or back up; on a first deployment there may be no database to back up.
+
 Profile fields are optional and may be updated individually. A player without a profile can still join a queue or team. Disbanding a team removes its roster; players can join the queue themselves. Players added to teams are mentioned in the command channel rather than sent a direct message.
 
 ## Definitions and profiles
@@ -66,9 +77,11 @@ Use `/profile set` to update individual fields and `/profile roles` to choose mu
 
 `/roulette preview` accepts a mode: `random` (the default) or `balanced`. Balanced mode tries to place one Tank and one Healer class role on each team, then fills with Fighters and Mages interchangeably. It balances known power among candidate formations and uses preferred-role coverage as a tiebreaker. If a role is unavailable, teams are filled from the remaining players. Missing or invalid power and unassigned class roles trigger preview warnings; players without profiles can still participate. Unselected players remain in the queue; review the preview before confirming.
 
-The fixed class roles are Healer, Fighter, Tank, and Mage. Adding a class with `/settings add` requires the `class_role` choice; `/settings list` with kind `class` shows assignments, and `/settings class-role` updates an existing class. Class roles are distinct from a player's preferred roles. The upgrade maps known existing classes, including Arcanist if present, without adding missing classes. Custom or unrecognized existing classes remain unassigned until a settings manager assigns them. Changing a class role invalidates that server's roulette previews.
+The fixed class roles are Healer, Fighter, Tank, and Mage. Adding a class with `/settings add` requires the `class_role` choice and accepts an optional `class_icon` from the current server; `/settings list` with kind `class` shows roles and icons, and `/settings class-role` updates an existing class. Class roles are distinct from a player's preferred roles. The upgrade maps known existing classes, including Arcanist if present, without adding missing classes. Custom or unrecognized existing classes remain unassigned until a settings manager assigns them. Changing a class role invalidates that server's roulette previews.
 
 Team lists, queue lists, and profile views show each player's class emoji when available. Default class emoji names are `SxS_Tank`, `SxS_Staff`, `SxS_Sword`, and `SxS_Healz`; upload those custom emoji to the Discord server for them to render. If an emoji is unavailable, the player is shown without one. Settings managers can change the mapping with `/settings class-icon` by selecting a custom emoji from this server or entering its name, with or without colons. Unicode emoji and emojis from other servers are not supported. In DMs, profile views use the selected server's icons.
+
+Queue lists, team lists, and roulette previews use player names without mentions. If no game name is available, the bot uses a cached server display name or the player's ID.
 
 In a one-to-one DM with the bot, the application owner can use `!owner list` to see owner commands. Use `!owner servers` to find a server ID and `!owner settings <server_id>` to inspect its settings, including class icon mappings. This settings view is read-only.
 
@@ -92,4 +105,4 @@ Install the application with bot and application command scopes; keep bot DMs en
 
 The single application owner can send `!owner sync` to publish global commands without slash-command registration. They can also send `!owner status`, `!owner servers`, `!owner stats`, or `!owner audit [limit]` in a private DM. `!owner audit archive` asks for a UTC cutoff date and confirmation, then verifies a CSV file under `audit-archives` before deleting the exported rows. Back up that directory with the database. Team-owned applications do not grant owner access. The audit log records `bot_startup` on the first successful connection, `server_present` for each server visible at startup, and `server_join` when the bot joins a server. Reconnects do not produce another startup record.
 
-After deployment, sync and verify global command registration, including the four `/settings add` class-role choices and `/settings class-role`. Manually verify the class-role requirement when adding a class, selecting a custom emoji in `/settings class-icon`, server selection and profile editing in DMs, and owner commands in a private DM. Confirm that owner commands have no effect in a server or group DM. Discord-side behavior cannot be checked by the local test suite.
+After deployment, sync and verify global command registration, including the `/settings add` class-role choices and optional class icon, and `/settings class-role`. Manually verify adding a class with a selected emoji, the class-role requirement, selecting a custom emoji in `/settings class-icon`, server selection and profile editing in DMs, and owner commands in a private DM. Confirm that owner commands have no effect in a server or group DM. Discord-side behavior cannot be checked by the local test suite.

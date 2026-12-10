@@ -42,7 +42,8 @@ async def handle_owner(client, message):
         lines = [f'Settings for {guild.name} ({server_id})', f'Bot admin role ID: {role or "None"}']
         for kind in ('class', 'role', 'guild', 'server'):
             names = (f'{name} ({class_roles.get(name) or "unassigned"})' if kind == 'class' else name for k, name in definitions if k == kind)
-            lines.append(f'{kind.title()}s: ' + (', '.join(names) or 'None'))
+            label = 'Classes' if kind == 'class' else f'{kind.title()}s'
+            lines.append(f'{label}: ' + (', '.join(names) or 'None'))
         lines.append('Class icons: ' + (', '.join(f'{name}: {emoji}' for name, emoji in icons) or 'None'))
         lines.append('Tournaments: ' + (', '.join(f'{name} (size {size}, {status})' for name, size, status in tournaments) or 'None'))
         content = discord.utils.escape_mentions('\n'.join(lines))
