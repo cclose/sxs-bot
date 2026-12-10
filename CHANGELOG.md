@@ -2,6 +2,16 @@
 
 Entries before 0.3.2 were reconstructed from committed versions before release tags were added. Their dates are commit dates, not verified release dates.
 
+## [0.3.3] - 2026-12-10
+
+### Added
+
+- Allow bot admins to publish a selected `/changelog` entry to a server channel using the optional `publish` field. Changelog responses remain private by default.
+
+### Upgrade
+
+- Sync global commands after deployment to make the new `publish` option available. Verify private responses and admin-only publishing in a server channel.
+
 ## [0.3.2] - 2026-12-10
 
 ### Added

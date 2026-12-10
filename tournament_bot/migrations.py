@@ -11,7 +11,7 @@ MIGRATIONS = (
         "CREATE TABLE IF NOT EXISTS class_roles (name TEXT PRIMARY KEY COLLATE NOCASE CHECK(name IN ('Healer','Fighter','Tank','Mage')))",
         "INSERT OR IGNORE INTO class_roles(name) VALUES ('Healer'), ('Fighter'), ('Tank'), ('Mage')",
         'CREATE TABLE IF NOT EXISTS class_role_assignments (server_id INTEGER NOT NULL, class_name TEXT NOT NULL COLLATE NOCASE, class_role TEXT NOT NULL REFERENCES class_roles(name), PRIMARY KEY(server_id, class_name))',
-        *(f"INSERT OR IGNORE INTO class_role_assignments SELECT server_id, name, '{role}' FROM definitions WHERE kind='class' AND name='{name}' COLLATE NOCASE" for name, role in KNOWN_CLASS_ROLES.items()),
+        *(f"INSERT OR IGNORE INTO class_role_assignments SELECT server_id, name, '{role}' FROM definitions WHERE kind='class' AND name='{name}' COLLATE NOCASE" for name, role in KNOWN_CLASS_ROLES.items()),  # nosec B608: fixed application constants
         'DELETE FROM previews',
     )),
 )

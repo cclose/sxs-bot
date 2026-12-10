@@ -1,0 +1,6 @@
+{
+  "type": "patch",
+  "date": "2026-12-10",
+  "added": ["Allow bot admins to publish a selected `/changelog` entry to a server channel using the optional `publish` field. Changelog responses remain private by default."],
+  "upgrade": ["Sync global commands after deployment to make the new `publish` option available. Verify private responses and admin-only publishing in a server channel."]
+}

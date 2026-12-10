@@ -69,7 +69,7 @@ Profile fields are optional and may be updated individually. A player without a 
 
 Use `/guide` for a private quick guide tailored to server channels or DMs.
 
-Use `/changelog` to read the latest release notes privately, or select a version to read an older entry. This works in server channels and DMs.
+Use `/changelog` to read the latest release notes privately, or select a version to read an older entry. This works in server channels and DMs. In a server channel, bot admins can set `publish` to post the selected entry for everyone to see.
 
 Databases from before the definitions feature require a reset; current databases are preserved. Each Discord server gets default classes and roles, plus 4v4 and Nexus pools with four-person teams. Guilds and game servers start empty.
 
@@ -78,6 +78,18 @@ The verified single Discord application owner has bot-admin access in every serv
 Use `/profile set` to update individual fields and `/profile roles` to choose multiple roles. Power accepts a decimal and an optional k, M, B, T, Q, or Qi suffix. `/profile delete` requires confirmation and removes your profile and participation in all pools in that Discord server. Deadlines are not used.
 
 Bot admins can use the optional `player` field on `/profile set` to create or update another server member's profile. Omitted fields and existing preferred roles are preserved. This also works in a DM using the selected server after verifying both memberships. In DMs, server Administrators, members with the configured bot-admin role, and the application owner qualify; Manage Channel permission alone applies only in the server channel where it is effective. The response is private to the caller.
+
+## Contributing and releases
+
+Create a feature branch and add exactly one new JSON file under `changes/`. For a release, set `type` to `patch`, `minor`, or `major`, set `date` to the current local date in `YYYY-MM-DD` format, and provide at least one list named `added`, `changed`, `fixed`, or `upgrade`. See the existing manifest for an example. For documentation or other work that needs no release, use `{"type": "skip"}`. Do not edit prior manifests. Fetch main and run `task release-generate` to prepare the version, changelog, and release notes. Run `task release-check` to validate them. When main advances, update your branch and regenerate.
+
+Install the developer tools with `python -m pip install -e . ruff bandit pip-audit checkov pre-commit`, install Task and Gitleaks separately, and run `pre-commit install`. Run `task test lint security secrets release-check` before opening a PR. The dependency audit needs network access. Gitleaks scans Git history and the pre-commit hook scans staged changes. Rotate any real credential found in history.
+
+Ruff checks syntax and critical correctness rules. Bandit suppressions cover SQL identifiers selected from fixed application constants. Checkov currently excludes the Docker healthcheck and non-root checks: this bot has no health endpoint and existing persistent volume permissions depend on the current container user. Revisit these exceptions when deployment changes.
+
+Squash merge only after the branch is current with main and CI passes. The merge workflow creates an annotated version tag and starts image and GitHub Release publishing. For a failed publish, run the Publish workflow with the existing tag. Existing images are reused on retries. Cleanup starts in dry-run mode; after reviewing its output, set the repository variable `CLEANUP_IMAGES` to `true` to delete older versioned images. Git tags and releases remain available.
+
+Configure a GitHub App installed on this repository with contents read/write permission, and set `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` as Actions secrets. The app prepares release files only for branches in this repository. The first PR that introduces the workflow must generate its release files locally because the trusted preparation workflow must first exist on main. Configure Actions to allow workflow PRs, enable squash merging, and require CI and an up-to-date branch where the GitHub plan supports branch protection. Set package access so the repository workflow has admin access to its GHCR package. Manually generate release files for fork PRs.
 
 ## Team display and test fixtures
 
@@ -111,4 +123,4 @@ Install the application with bot and application command scopes; keep bot DMs en
 
 The single application owner can send `!owner sync` to publish global commands without slash-command registration. They can also send `!owner status`, `!owner servers`, `!owner stats`, or `!owner audit [limit]` in a private DM. Status shows the running build version, process uptime, and server count; reconnects do not reset uptime. `!owner audit archive` asks for a UTC cutoff date and confirmation, then verifies a CSV file under `audit-archives` before deleting the exported rows. Back up that directory with the database. Team-owned applications do not grant owner access. The audit log records `bot_startup` on the first successful connection, `server_present` for each server visible at startup, and `server_join` when the bot joins a server. Reconnects do not produce another startup record.
 
-After deployment, sync and verify global command registration, including `/changelog`, the optional `/profile set player`, the `/settings add` class-role choices and optional class icon, and `/settings class-role`. Manually verify changelog version selection and private responses, the player picker and admin checks in a server and DM, adding a class with a selected emoji, the class-role requirement, selecting a custom emoji in `/settings class-icon`, server selection and profile editing in DMs, and owner commands in a private DM. Confirm that owner commands have no effect in a server or group DM. Discord-side behavior cannot be checked by the local test suite.
+After deployment, sync and verify global command registration, including `/changelog` and its `publish` option, the optional `/profile set player`, the `/settings add` class-role choices and optional class icon, and `/settings class-role`. Manually verify changelog version selection, private responses, and admin-only publishing in a server, the player picker and admin checks in a server and DM, adding a class with a selected emoji, the class-role requirement, selecting a custom emoji in `/settings class-icon`, server selection and profile editing in DMs, and owner commands in a private DM. Confirm that owner commands have no effect in a server or group DM. Discord-side behavior cannot be checked by the local test suite.

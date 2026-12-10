@@ -70,7 +70,7 @@ async def handle_owner(client, message):
         await message.channel.send('\n'.join(f'{g.name} ({g.id})' for g in client.guilds)[:1900] or 'No servers.')
     elif command == ['stats']:
         with client.repo.read() as db:
-            counts = {table: db.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in ('players', 'teams', 'tournaments', 'audit_events')}
+            counts = {table: db.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in ('players', 'teams', 'tournaments', 'audit_events')}  # nosec B608: fixed table names
         await message.channel.send(', '.join(f'{k}: {v}' for k, v in counts.items()))
     elif command == ['audit', 'archive']:
         await message.channel.send('Enter a UTC cutoff date (YYYY-MM-DD); events before that date will be archived.')

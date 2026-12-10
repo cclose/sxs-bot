@@ -47,7 +47,7 @@ async def guide(interaction: discord.Interaction):
             '`/profile roles` — pick your roles.\n'
             '`/profile show` — view a profile; `/profile delete` removes yours.\n'
             '`/tournament list` — see the available tournaments.\n\n'
-            '`/changelog` — read the latest changes or choose a version.\n\n'
+            '`/changelog` — read the latest changes or choose a version; bot admins can publish it.\n\n'
             '**Looking for a team?**\n'
             '`/queue join` — join a tournament queue.\n'
             '`/queue list` — see who is looking.\n'
@@ -67,16 +67,20 @@ async def guide(interaction: discord.Interaction):
 
 
 @app_commands.command(name='changelog', description='Read changes in the latest or a selected version')
-@app_commands.describe(version='Choose a version, or leave empty for the latest')
-async def changelog(interaction: discord.Interaction, version: str = None):
+@app_commands.describe(version='Choose a version, or leave empty for the latest', publish='Post to this server channel (bot admins only)')
+async def changelog(interaction: discord.Interaction, version: str = None, publish: bool = False):
     try:
+        if publish:
+            if not interaction.guild_id:
+                raise DomainError('Publishing the changelog is only available in a server channel.')
+            await require_settings_manager(interaction)
         entry = changelog_entry(load_changelog(), version)
     except DomainError as exc:
         return await interaction.response.send_message(str(exc), ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
     chunks = message_chunks(entry)
-    await interaction.response.send_message(chunks[0], ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+    await interaction.response.send_message(chunks[0], ephemeral=not publish, allowed_mentions=discord.AllowedMentions.none())
     for chunk in chunks[1:]:
-        await interaction.followup.send(chunk, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+        await interaction.followup.send(chunk, ephemeral=not publish, allowed_mentions=discord.AllowedMentions.none())
 
 
 @changelog.autocomplete('version')
