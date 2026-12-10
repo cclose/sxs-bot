@@ -25,6 +25,31 @@ python -m tournament_bot.main
 
 Keep the token secret. Global registration is explicit; Discord may take time to make commands available. The SQLite file must live on persistent storage and should be backed up. To run the service tests: `python -m unittest discover -s tests -v`.
 
+## Run on a remote host with containers
+
+Clone the repository on the host and install a container engine with Compose support, such as Docker Compose or Podman with `podman-compose`. The examples below use `docker compose`; with Podman, use `podman-compose` instead. Run the commands from the repository directory.
+
+Compose uses Docker's `local` logging driver, rotating logs at 10 MB and retaining three files. For Podman, replace the service's `logging` block with `logging: {driver: journald}` and configure journal retention on the host before starting it.
+
+```bash
+mkdir -p data
+cp .env.example .env
+chmod 600 .env
+# Edit .env and set DISCORD_TOKEN.
+docker compose build
+docker compose run --rm bot python -m tournament_bot.main --sync
+docker compose up -d
+docker compose logs -f bot
+```
+
+The initial sync publishes global commands and exits; the regular service does not sync automatically. Alternatively, once running, the application owner can sync through a private DM as described below. The bot opens an outbound connection to Discord; it does not need a published inbound port.
+
+The image runs Tini as PID 1 to forward signals and reap orphaned child processes, including for one-off commands. Container stops send SIGINT so Python's asyncio runner can cancel the bot and run its Discord client cleanup. Compose allows 30 seconds for shutdown before forcing termination. Use `docker compose stop` for a normal shutdown.
+
+The `data/` directory holds the database, its SQLite sidecar files, and `audit-archives/`. Both `data/` and `.env` are ignored by Git. Ensure the container can write to `data/`. On SELinux hosts, change the volume in `compose.yaml` to `./data:/data:Z` if access is denied. Rootless Podman must remain enabled for the host user after logout (for example, enable user lingering on a systemd host); verify the service restarts after a host reboot. Restart policies depend on the container engine and its startup configuration.
+
+To update, back up the database and audit archives first, pull the desired commit, then run `docker compose up -d --build` and inspect the logs. Startup runs database migrations, so keep a matching database backup if you need to roll back. Use SQLite's backup API for a consistent backup while the bot is running, and back up `data/audit-archives/` as well. Alternatively, stop the bot before copying the entire `data/` directory. Store backups outside the host and test restoring them. When moving an existing installation, stop it and copy its database and associated SQLite sidecar files into `data/` as `sxs-bot.sqlite3` and move its `audit-archives/` alongside it. Do not run two bot instances against the same data.
+
 Profile fields are optional and may be updated individually. A player without a profile can still join a queue or team. Disbanding a team removes its roster; players can join the queue themselves. Players added to teams are mentioned in the command channel rather than sent a direct message.
 
 ## Definitions and profiles

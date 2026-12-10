@@ -1,0 +1,17 @@
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging:
+      driver: k8s-file
+      options:
+        max-size: "10m"
+        #max-file: "3"
+    environment:
+      DISCORD_TOKEN: ${DISCORD_TOKEN:?Set DISCORD_TOKEN in .env}
+      #LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_LEVEL: DEBUG
+      DATABASE_PATH: /data/sxs-bot.sqlite3
+    volumes:
+      - ./data:/data

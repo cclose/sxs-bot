@@ -2,9 +2,12 @@
 __pycache__/
 *.py[cod]
 *.sqlite3
+*.sqlite3.bak
 *.sqlite3-*
 .env
 .env.*
+!.env.example
+data/
 *.log
 *.egg-info/
 build/
