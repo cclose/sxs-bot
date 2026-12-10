@@ -63,6 +63,23 @@ class Repository:
         return Player(row['discord_id'], row['game_name'], row['character_class'], row['roles'], row['power'], row['guild'], row['server'])
 
     @staticmethod
+    def profile(db, server_id, player_id):
+        return db.execute('SELECT * FROM players WHERE server_id=? AND discord_id=?', (server_id, player_id)).fetchone()
+
+    @staticmethod
+    def definition(db, server_id, kind, name):
+        rows = db.execute('SELECT name FROM definitions WHERE server_id=? AND kind=?', (server_id, kind))
+        return next((row for row in rows if row['name'].casefold() == name.casefold()), None)
+
+    @staticmethod
+    def save_profile(db, server_id, player, actor_id, existed):
+        db.execute('INSERT INTO audit_events(event_type,actor_id,server_id,reference) VALUES(?,?,?,?)',
+                   ('profile_update' if existed else 'new_user', actor_id, server_id,
+                    str(player.discord_id) if actor_id != player.discord_id else None))
+        db.execute('DELETE FROM previews WHERE tournament_id IN (SELECT q.tournament_id FROM queue q JOIN tournaments t ON t.id=q.tournament_id WHERE t.server_id=? AND q.player_id=?)', (server_id, player.discord_id))
+        db.execute('INSERT INTO players VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(server_id,discord_id) DO UPDATE SET game_name=excluded.game_name, character_class=excluded.character_class, roles=excluded.roles, power=excluded.power, guild=excluded.guild, server=excluded.server', (server_id, player.discord_id, player.game_name, player.character_class, player.roles, player.power, player.guild, player.server))
+
+    @staticmethod
     def tournament(row):
         return Tournament(row['id'], row['server_id'], row['name'], row['team_size'], row['deadline'], row['status'])
 

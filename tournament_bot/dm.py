@@ -20,7 +20,7 @@ async def shared_servers(client, user_id):
     return result
 
 
-async def selected_server(interaction):
+async def selected_server_context(interaction):
     with interaction.client.repo.read() as db:
         row = db.execute('SELECT server_id FROM user_preferences WHERE discord_id=?', (interaction.user.id,)).fetchone()
     if not row or not row[0]:
@@ -29,11 +29,18 @@ async def selected_server(interaction):
     if not guild:
         raise DomainError('The selected server is unavailable. Select another server.')
     try:
-        await guild.fetch_member(interaction.user.id)
+        member = await guild.fetch_member(interaction.user.id)
     except discord.NotFound as exc:
         raise DomainError('You are no longer in the selected server. Select another server.') from exc
     except discord.HTTPException as exc:
         raise DomainError('Could not verify server membership. Please try again.') from exc
+    if member.id != interaction.user.id or getattr(member, 'guild', None) is None or member.guild.id != guild.id:
+        raise DomainError('Could not verify server membership. Please try again.')
+    return guild, member
+
+
+async def selected_server(interaction):
+    guild, _ = await selected_server_context(interaction)
     return guild
 
 

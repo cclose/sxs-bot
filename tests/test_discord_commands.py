@@ -17,7 +17,7 @@ from tournament_bot.services import SettingsService
 
 def interaction(server_id=1, manager=False, administrator=False, manage_roles=False):
     return SimpleNamespace(
-        guild_id=server_id, user=SimpleNamespace(id=10, roles=[], guild_permissions=discord.Permissions(administrator=administrator)),
+        client=None, guild_id=server_id, user=SimpleNamespace(id=10, roles=[], guild_permissions=discord.Permissions(administrator=administrator)),
         permissions=discord.Permissions(manage_channels=manager, administrator=administrator, manage_roles=manage_roles),
         response=SimpleNamespace(send_message=AsyncMock(), edit_message=AsyncMock(), autocomplete=AsyncMock(), is_done=lambda: False),
     )

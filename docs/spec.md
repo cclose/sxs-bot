@@ -45,7 +45,7 @@ Admin commands must allow an admin to identify the team being managed; captain c
 - Captains can add a queued player or another Discord server member who is not already on a team for that tournament. The added player is notified and can leave.
 - Teams cannot exceed the tournament's configured size. Removed players can join the queue themselves.
 - If a captain leaves, an admin must assign a replacement before further captain actions.
-- Bot admins can manage any team, assign captains, run roulette, and manage server definitions. Bot admins are the verified single application owner, server administrators, members with Manage Channel permission in the current channel, or members with the configured bot admin role. Bot admins can set or clear that role. Settings remain scoped to the Discord server. Players manage their own profiles and queue status; captains manage their own teams.
+- Bot admins can manage any team, assign captains, run roulette, manage server definitions, and create or update profiles for members of the server. Bot admins are the verified single application owner, server administrators, members with Manage Channel permission in the current channel, or members with the configured bot admin role. In DMs there is no current channel, so Manage Channel alone does not grant bot-admin access. Bot admins can set or clear the bot-admin role. Settings remain scoped to the Discord server. Players manage their own profiles and queue status; captains manage their own teams.
 - Roulette shuffles queued players into complete teams; leftovers remain queued. Each generated team gets a randomly selected captain.
 - Roulette requires a preview and confirmation. A queue change invalidates the preview and requires a new one.
 
@@ -70,6 +70,6 @@ A server admin can create a four-person tournament; players can create profiles 
 
 ## Direct messages and power balance
 
-Players select a shared Discord server with `/preferences server` and can inspect it with `/preferences show`. `/profiles list` summarizes profiles across shared servers. Profile set, show, and role selection, team listing, and the guide work in DMs after membership verification. Server profiles remain separate, and queue and team mutations stay in server channels.
+Players select a shared Discord server with `/preferences server` and can inspect it with `/preferences show`. `/profiles list` summarizes profiles across shared servers. Profile set, show, and role selection, team listing, and the guide work in DMs after membership verification. Bot admins can also set another member's profile in a DM after verifying both memberships in the selected server. Server profiles remain separate, and queue and team mutations stay in server channels.
 
 Balanced roulette uses the server's class-role assignments to form teams with one Tank, one Healer, and Fighter or Mage players in remaining slots when available. Within those formations it favors even known power totals, then preferred-role coverage. Missing power or class roles are reported in the preview. The application owner has private DM-only text commands for status, servers, statistics, and audit access, including confirmed archival.

@@ -2,12 +2,14 @@ import argparse
 import asyncio
 import logging
 import os
+import time
+from importlib.metadata import PackageNotFoundError, version
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
-from .commands import ProfileCommands, QueueCommands, RouletteCommands, TeamCommands, TournamentCommands, SettingsCommands, TestCommands, guide
+from .commands import ProfileCommands, QueueCommands, RouletteCommands, TeamCommands, TournamentCommands, SettingsCommands, TestCommands, guide, changelog
 from .repository import Repository
 from .dm import Preferences, Profiles
 from .audit import AuditService
@@ -18,8 +20,17 @@ from .registration import sync_command
 log = logging.getLogger(__name__)
 
 
+def installed_version():
+    try:
+        return version('sxs-bot')
+    except PackageNotFoundError:
+        return 'unknown'
+
+
 class TournamentBot(commands.Bot):
-    def __init__(self, db_path):
+    def __init__(self, db_path, build_version=None):
+        self.started_monotonic = time.monotonic()
+        self.build_version = build_version if build_version is not None else installed_version()
         intents = discord.Intents.default()
         super().__init__(command_prefix=commands.when_mentioned, intents=intents, help_command=None)
         self.tree.on_error = self.on_command_error
@@ -27,6 +38,7 @@ class TournamentBot(commands.Bot):
         self.repo = repo
         self.startup_audited = False
         self.tree.add_command(guide)
+        self.tree.add_command(changelog)
         self.tree.add_command(sync_command)
         teams = TeamService(repo)
         for group in (ProfileCommands(PlayerService(repo)), SettingsCommands(SettingsService(repo)), TestCommands(FixtureService(repo)), TournamentCommands(TournamentService(repo)), QueueCommands(teams), TeamCommands(teams), RouletteCommands(teams)):
@@ -104,17 +116,13 @@ def main():
     # discord.py debug logs can include interaction payloads. Keep library logs
     # at INFO so application debug logging does not expose user inputs or tokens.
     logging.getLogger('discord').setLevel(logging.INFO)
-    from importlib.metadata import PackageNotFoundError, version
-    try:
-        build_version = version('sxs-bot')
-    except PackageNotFoundError:
-        build_version = 'unknown'
+    build_version = installed_version()
     log.info('Starting bot version=%s LOG_LEVEL=%s', build_version, level_name)
     log.info('Running bot source: %s', __file__)
     token = os.getenv('DISCORD_TOKEN')
     if not token:
         raise SystemExit('Set DISCORD_TOKEN before starting the bot.')
-    bot = TournamentBot(os.getenv('DATABASE_PATH', 'sxs-bot.sqlite3'))
+    bot = TournamentBot(os.getenv('DATABASE_PATH', 'sxs-bot.sqlite3'), build_version=build_version)
     if args.sync:
         asyncio.run(bootstrap_sync(bot, token))
     else:

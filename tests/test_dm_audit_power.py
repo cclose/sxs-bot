@@ -95,6 +95,7 @@ class NewFeatureTests(unittest.TestCase):
         with self.repo.transaction() as db:
             db.execute('INSERT INTO user_preferences VALUES(1,2)')
         guild = SimpleNamespace(id=2, fetch_member=AsyncMock())
+        guild.fetch_member.return_value = SimpleNamespace(id=1, guild=guild)
         client = SimpleNamespace(repo=self.repo, get_guild=lambda _: guild)
         interaction = SimpleNamespace(client=client, user=SimpleNamespace(id=1))
         self.assertEqual(asyncio.run(selected_server(interaction)), guild)
