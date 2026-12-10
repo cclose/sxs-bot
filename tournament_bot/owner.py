@@ -1,7 +1,8 @@
 """Private, application-owner-only operational commands."""
 import asyncio
 import logging
-from datetime import date
+import time
+from datetime import date, timedelta
 
 import discord
 
@@ -28,7 +29,7 @@ async def handle_owner(client, message):
     service = AuditService(client.repo)
     command = parts[1:]
     if command == ['list']:
-        await message.channel.send('Owner commands:\n!owner list — show commands\n!owner status — connection status\n!owner servers — list server IDs\n!owner settings <server_id> — show server settings\n!owner stats — database counts\n!owner sync — sync global commands\n!owner audit [limit] — recent events (1–100)\n!owner audit archive — archive older events')
+        await message.channel.send('Owner commands:\n!owner list — show commands\n!owner status — version, uptime, and server count\n!owner servers — list server IDs\n!owner settings <server_id> — show server settings\n!owner stats — database counts\n!owner sync — sync global commands\n!owner audit [limit] — recent events (1–100)\n!owner audit archive — archive older events')
     elif command[0] == 'settings':
         if len(command) != 2 or not command[1].isascii() or not command[1].isdigit():
             return await message.channel.send('Use !owner settings <server_id>. Find IDs with !owner servers.')
@@ -63,7 +64,8 @@ async def handle_owner(client, message):
             return await message.channel.send(f'Synchronized {len(synced)} global commands, but could not record the audit event.')
         await message.channel.send(f'Synchronized {len(synced)} global commands.')
     elif command == ['status']:
-        await message.channel.send(f'Connected; {len(client.guilds)} servers.')
+        uptime = timedelta(seconds=max(0, int(time.monotonic() - client.started_monotonic)))
+        await message.channel.send(f'Connected; {len(client.guilds)} servers.\nVersion: {client.build_version}\nUptime: {uptime}')
     elif command == ['servers']:
         await message.channel.send('\n'.join(f'{g.name} ({g.id})' for g in client.guilds)[:1900] or 'No servers.')
     elif command == ['stats']:

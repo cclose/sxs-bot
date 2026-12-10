@@ -41,16 +41,34 @@ class PlayerService:
 
     def set_player(self, server_id, player):
         with self.repo.transaction() as db:
-            exists = db.execute('SELECT power FROM players WHERE server_id=? AND discord_id=?', (server_id, player.discord_id)).fetchone()
+            exists = self.repo.profile(db, server_id, player.discord_id)
             if player.power is not None and (not exists or player.power != exists['power']):
                 _, player.power = parse_power(player.power)
-            db.execute('INSERT INTO audit_events(event_type,actor_id,server_id) VALUES(?,?,?)', ('profile_update' if exists else 'new_user', player.discord_id, server_id))
-            db.execute('DELETE FROM previews WHERE tournament_id IN (SELECT q.tournament_id FROM queue q JOIN tournaments t ON t.id=q.tournament_id WHERE t.server_id=? AND q.player_id=?)', (server_id, player.discord_id))
-            db.execute('INSERT INTO players VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(server_id,discord_id) DO UPDATE SET game_name=excluded.game_name, character_class=excluded.character_class, roles=excluded.roles, power=excluded.power, guild=excluded.guild, server=excluded.server', (server_id, player.discord_id, player.game_name, player.character_class, player.roles, player.power, player.guild, player.server))
+            self.repo.save_profile(db, server_id, player, player.discord_id, bool(exists))
+
+    def update_profile(self, server_id, player_id, actor_id, *, is_admin=False, game_name=None, character_class=None, power=None, guild=None, server=None):
+        if player_id != actor_id and not is_admin:
+            raise DomainError('You need bot admin access to edit another player’s profile.')
+        SettingsService(self.repo).seed(server_id)
+        with self.repo.transaction() as db:
+            row = self.repo.profile(db, server_id, player_id)
+            player = self.repo.player(row) if row else Player(player_id)
+            for field, value in (('game_name', game_name), ('character_class', character_class), ('power', power), ('guild', guild), ('server', server)):
+                if value is not None:
+                    setattr(player, field, value)
+            for kind, field, value in (('class', 'character_class', character_class), ('guild', 'guild', guild), ('server', 'server', server)):
+                if value is not None:
+                    match = self.repo.definition(db, server_id, kind, value)
+                    if match is None:
+                        raise DomainError(f'Unknown {kind}. Select an available definition.')
+                    setattr(player, field, match['name'])
+            if power is not None and (not row or power != row['power']):
+                _, player.power = parse_power(power)
+            self.repo.save_profile(db, server_id, player, actor_id, bool(row))
 
     def get_player(self, server_id, player_id):
         with self.repo.read() as db:
-            row = db.execute('SELECT * FROM players WHERE server_id=? AND discord_id=?', (server_id, player_id)).fetchone()
+            row = self.repo.profile(db, server_id, player_id)
             return self.repo.player(row) if row else None
 
 

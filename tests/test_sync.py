@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import discord
 
@@ -125,6 +125,22 @@ class OwnerTextSyncTests(unittest.IsolatedAsyncioTestCase):
         self.message.content = '!owner settings 456'
         await handle_owner(self.bot, self.message)
         self.assertIn('not in that server', self.channel.send.await_args.args[0])
+
+    async def test_owner_status_reports_version_and_uptime(self):
+        from tournament_bot.owner import handle_owner
+        self.bot.build_version = '0.3.2'
+        self.bot.started_monotonic = 100
+        self.message.content = '!owner status'
+        with patch('tournament_bot.owner.time.monotonic', return_value=90161):
+            await handle_owner(self.bot, self.message)
+        output = self.channel.send.await_args.args[0]
+        self.assertIn('Version: 0.3.2', output)
+        self.assertIn('Uptime: 1 day, 1:01:01', output)
+        self.assertIn('0 servers', output)
+        self.channel.send.reset_mock()
+        self.message.author.id = 43
+        await handle_owner(self.bot, self.message)
+        self.channel.send.assert_not_awaited()
 
     async def test_other_users_and_non_private_contexts_are_ignored(self):
         from tournament_bot.owner import handle_owner

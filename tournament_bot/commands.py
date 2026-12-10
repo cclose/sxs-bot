@@ -7,6 +7,7 @@ from discord import app_commands
 
 from .models import DomainError, Player
 from .balancing import player_power
+from .changelog import changelog_entry, load_changelog, matching_versions, message_chunks
 from .permissions import can_manage_settings, require_settings_manager
 from .services import SettingsService, FixtureService, FIXTURES, PlayerService, TeamService
 
@@ -28,8 +29,10 @@ async def guide(interaction: discord.Interaction):
             '`/preferences server` — select a server you share with the bot.\n'
             '`/preferences show` — check your selection.\n'
             '`/profiles list` — see your profiles across shared servers.\n\n'
+            '`/changelog` — read the latest changes or choose a version.\n\n'
             '**Your selected server**\n'
             '`/profile set` — update your game name, class, power, game guild, and game server.\n'
+            'Bot admins may set another member’s profile with the `player` option.\n'
             '`/profile roles` — choose your roles.\n'
             '`/profile show` — view your own profile.\n'
             '`/team list` — see a tournament’s teams.\n\n'
@@ -44,6 +47,7 @@ async def guide(interaction: discord.Interaction):
             '`/profile roles` — pick your roles.\n'
             '`/profile show` — view a profile; `/profile delete` removes yours.\n'
             '`/tournament list` — see the available tournaments.\n\n'
+            '`/changelog` — read the latest changes or choose a version.\n\n'
             '**Looking for a team?**\n'
             '`/queue join` — join a tournament queue.\n'
             '`/queue list` — see who is looking.\n'
@@ -55,10 +59,32 @@ async def guide(interaction: discord.Interaction):
             '`/team remove` — remove a player; `/team leave` — leave your team.\n\n'
             '**Settings managers**\n'
             'Bot admins can manage definitions with `/settings`, assign captains with `/team captain`, '
-            'and use `/roulette preview` and `/roulette confirm` to form random or balanced teams.\n\n'
+            'edit another member’s profile with `/profile set player`, and use `/roulette preview` '
+            'and `/roulette confirm` to form random or balanced teams.\n\n'
             'In a DM with the bot, use `/guide` for profile and server-selection commands.'
         )
     await interaction.response.send_message(message, ephemeral=True)
+
+
+@app_commands.command(name='changelog', description='Read changes in the latest or a selected version')
+@app_commands.describe(version='Choose a version, or leave empty for the latest')
+async def changelog(interaction: discord.Interaction, version: str = None):
+    try:
+        entry = changelog_entry(load_changelog(), version)
+    except DomainError as exc:
+        return await interaction.response.send_message(str(exc), ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+    chunks = message_chunks(entry)
+    await interaction.response.send_message(chunks[0], ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+    for chunk in chunks[1:]:
+        await interaction.followup.send(chunk, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+
+@changelog.autocomplete('version')
+async def changelog_versions(interaction: discord.Interaction, current: str):
+    try:
+        return [app_commands.Choice(name=version, value=version) for version in matching_versions(load_changelog(), current)]
+    except DomainError:
+        return []
 
 
 async def admin(interaction):
@@ -155,20 +181,35 @@ class ProfileCommands(Group):
         self.settings = SettingsService(service.repo)
 
     @app_commands.command(name='set', description='Set or update your profile')
-    async def set_profile(self, interaction: discord.Interaction, game_name: str = None, character_class: str = None, power: str = None, game_guild: str = None, game_server: str = None):
-        server_id = await context_server_id(interaction)
-        existing = self.service.get_player(server_id, interaction.user.id) or Player(interaction.user.id)
-        for key, value in [('game_name', game_name), ('character_class', character_class), ('power', power), ('guild', game_guild), ('server', game_server)]:
-            if value is not None:
-                setattr(existing, key, value)
-        for kind, value in [('class', character_class), ('guild', game_guild), ('server', game_server)]:
-            if value is not None:
-                names = self.settings.names(server_id, kind)
-                match = next ( (n for n in names if n.casefold() == value.casefold()), None)
-                if match is None:
-                    raise DomainError(f'Unknown {kind}. Select an available definition.')
-                setattr(existing, {'class':'character_class', 'guild':'guild', 'server':'server'}[kind], match)
-        self.service.set_player(server_id, existing)
+    @app_commands.describe(player='Another player (bot admins only)')
+    async def set_profile(self, interaction: discord.Interaction, game_name: str = None, character_class: str = None, power: str = None, game_guild: str = None, game_server: str = None, player: discord.User = None):
+        if interaction.guild_id:
+            guild = interaction.guild
+            actor_member = None
+        else:
+            from .dm import selected_server_context
+            guild, actor_member = await selected_server_context(interaction)
+        target = player or interaction.user
+        is_admin = False
+        if target.id != interaction.user.id:
+            if interaction.guild_id:
+                await require_settings_manager(interaction)
+            else:
+                await require_settings_manager(interaction, guild=guild, member=actor_member)
+            target_id = target.id
+            try:
+                target = await guild.fetch_member(target_id)
+            except discord.NotFound as exc:
+                raise DomainError('That player is not a member of the selected server.') from exc
+            except discord.HTTPException as exc:
+                raise DomainError('Could not verify the player’s server membership. Please try again.') from exc
+            if target.id != target_id or getattr(target, 'guild', None) is None or target.guild.id != guild.id:
+                raise DomainError('Could not verify the player’s server membership. Please try again.')
+            if target.bot:
+                raise DomainError('Bots cannot have player profiles.')
+            is_admin = True
+        self.service.update_profile(guild.id, target.id, interaction.user.id, is_admin=is_admin, game_name=game_name,
+                                    character_class=character_class, power=power, guild=game_guild, server=game_server)
         await interaction.response.send_message('Profile saved.', ephemeral=True)
 
     @app_commands.command(name='roles', description='Choose your roles')

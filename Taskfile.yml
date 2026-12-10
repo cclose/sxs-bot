@@ -28,9 +28,12 @@ tasks:
         printf 'Database backup: %s\n' "$backup"
 
   deploy:
-    desc: Rebuild and start the bot from the current checkout
+    desc: Stop the current bot, rebuild, and start the current checkout
     cmds:
+      - podman compose down
       - podman compose up -d --build
+      - sleep 5
+      - podman compose logs --tail 30 bot
 
   restart:
     desc: Restart the bot without rebuilding

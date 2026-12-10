@@ -6,6 +6,8 @@ The bot uses Python, discord.py, and SQLite.
 
 - [MVP specification](docs/spec.md)
 - [Architecture](docs/architecture.md)
+- [Changelog](CHANGELOG.md)
+- [Latest release notes](release_notes.md)
 
 The configured GitHub remote is the intended repository address; the remote repository has not yet been created.
 
@@ -55,11 +57,11 @@ For Podman hosts, the optional [Task](https://taskfile.dev/) runner and the `sql
 ```bash
 task backup   # Consistent database snapshot under data/backups/
 git pull      # Update the checkout when desired
-task deploy   # Rebuild and start the current checkout
+task deploy   # Stop, rebuild, start, and show recent startup logs
 task logs     # Follow startup logs (Ctrl+C to stop following)
 ```
 
-`task restart` restarts the existing container without rebuilding or pulling, `task status` shows containers, and `task test` runs the Python tests. `task` lists the available commands. The backup task verifies its database snapshot and works while the bot is running; `data/`, including `data/backups/`, is already ignored by Git. Back up `data/audit-archives/` separately and copy both backups off the host. Deployment does not automatically pull or back up; on a first deployment there may be no database to back up.
+`task deploy` stops and removes the current Compose container before rebuilding, so the bot is offline during the build and remains stopped if the build fails. After starting, it waits five seconds and prints the latest 30 log lines; startup may still be in progress. The database remains in `data/`. `task restart` restarts the existing container without rebuilding or pulling, `task status` shows containers, and `task test` runs the Python tests. `task` lists the available commands. The backup task verifies its database snapshot and works while the bot is running; `data/`, including `data/backups/`, is already ignored by Git. Back up `data/audit-archives/` separately and copy both backups off the host. Deployment does not automatically pull or back up; on a first deployment there may be no database to back up.
 
 Profile fields are optional and may be updated individually. A player without a profile can still join a queue or team. Disbanding a team removes its roster; players can join the queue themselves. Players added to teams are mentioned in the command channel rather than sent a direct message.
 
@@ -67,11 +69,15 @@ Profile fields are optional and may be updated individually. A player without a 
 
 Use `/guide` for a private quick guide tailored to server channels or DMs.
 
+Use `/changelog` to read the latest release notes privately, or select a version to read an older entry. This works in server channels and DMs.
+
 Databases from before the definitions feature require a reset; current databases are preserved. Each Discord server gets default classes and roles, plus 4v4 and Nexus pools with four-person teams. Guilds and game servers start empty.
 
 The verified single Discord application owner has bot-admin access in every server where the bot is installed. Server administrators and members with **Manage Channel** permission in the current channel can also use `/settings list`, `/settings add`, `/settings rename`, and `/settings remove` with a definition kind. Settings still apply to the entire Discord server. Manage Roles alone does not grant this access. Adding a tournament requires `team_size`. `/settings nuke` explicitly confirms removal of in-use definitions and their references and rechecks permission; nuking a tournament deletes its teams and queue. `/tournament list` is available to players. The same bot admin access applies to roulette, test fixtures, and managing other teams. Configure a Discord role with `/settings bot-admin-role`; omit the role to clear it. Bot admins can change this setting. Manage Channel only applies in the channel where the command runs; the configured role applies across the server.
 
 Use `/profile set` to update individual fields and `/profile roles` to choose multiple roles. Power accepts a decimal and an optional k, M, B, T, Q, or Qi suffix. `/profile delete` requires confirmation and removes your profile and participation in all pools in that Discord server. Deadlines are not used.
+
+Bot admins can use the optional `player` field on `/profile set` to create or update another server member's profile. Omitted fields and existing preferred roles are preserved. This also works in a DM using the selected server after verifying both memberships. In DMs, server Administrators, members with the configured bot-admin role, and the application owner qualify; Manage Channel permission alone applies only in the server channel where it is effective. The response is private to the caller.
 
 ## Team display and test fixtures
 
@@ -103,6 +109,6 @@ Back up the SQLite database before upgrading, including any WAL and shared-memor
 
 Install the application with bot and application command scopes; keep bot DMs enabled. In a direct message, use `/preferences server` to select a shared server, `/preferences show` to check it, and `/profiles list` to list your profiles. `/profile set`, `/profile show`, `/profile roles`, `/team list`, and `/guide` also work in DMs. Profile and team data remain scoped to the selected server; membership is checked again when an action is applied. Queue and team changes remain in server channels.
 
-The single application owner can send `!owner sync` to publish global commands without slash-command registration. They can also send `!owner status`, `!owner servers`, `!owner stats`, or `!owner audit [limit]` in a private DM. `!owner audit archive` asks for a UTC cutoff date and confirmation, then verifies a CSV file under `audit-archives` before deleting the exported rows. Back up that directory with the database. Team-owned applications do not grant owner access. The audit log records `bot_startup` on the first successful connection, `server_present` for each server visible at startup, and `server_join` when the bot joins a server. Reconnects do not produce another startup record.
+The single application owner can send `!owner sync` to publish global commands without slash-command registration. They can also send `!owner status`, `!owner servers`, `!owner stats`, or `!owner audit [limit]` in a private DM. Status shows the running build version, process uptime, and server count; reconnects do not reset uptime. `!owner audit archive` asks for a UTC cutoff date and confirmation, then verifies a CSV file under `audit-archives` before deleting the exported rows. Back up that directory with the database. Team-owned applications do not grant owner access. The audit log records `bot_startup` on the first successful connection, `server_present` for each server visible at startup, and `server_join` when the bot joins a server. Reconnects do not produce another startup record.
 
-After deployment, sync and verify global command registration, including the `/settings add` class-role choices and optional class icon, and `/settings class-role`. Manually verify adding a class with a selected emoji, the class-role requirement, selecting a custom emoji in `/settings class-icon`, server selection and profile editing in DMs, and owner commands in a private DM. Confirm that owner commands have no effect in a server or group DM. Discord-side behavior cannot be checked by the local test suite.
+After deployment, sync and verify global command registration, including `/changelog`, the optional `/profile set player`, the `/settings add` class-role choices and optional class icon, and `/settings class-role`. Manually verify changelog version selection and private responses, the player picker and admin checks in a server and DM, adding a class with a selected emoji, the class-role requirement, selecting a custom emoji in `/settings class-icon`, server selection and profile editing in DMs, and owner commands in a private DM. Confirm that owner commands have no effect in a server or group DM. Discord-side behavior cannot be checked by the local test suite.
