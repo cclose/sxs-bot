@@ -317,13 +317,13 @@ class SettingsService:
             if not row: raise DomainError('Definition not found.')
             old = row[0]
             column = {'class': 'character_class', 'role': 'roles', 'guild': 'guild', 'server': 'server'}[kind]
-            players = db.execute(f'SELECT discord_id, {column} FROM players WHERE server_id=?', (server_id,)).fetchall()
+            players = db.execute(f'SELECT discord_id, {column} FROM players WHERE server_id=?', (server_id,)).fetchall()  # nosec B608: column is selected from a fixed mapping
             for player in players:
                 values = [x.strip() for x in (player[column] or '').split(',') if x.strip()] if kind == 'role' else [player[column]]
                 if not any(v and v.casefold() == old.casefold() for v in values): continue
                 if not new_name and not nuke: raise DomainError('Definition is in use. Use nuke to clear its references.')
                 values = [new_name if v and v.casefold() == old.casefold() else v for v in values]
-                db.execute(f'UPDATE players SET {column}=? WHERE server_id=? AND discord_id=?', (', '.join(v for v in values if v), server_id, player['discord_id']))
+                db.execute(f'UPDATE players SET {column}=? WHERE server_id=? AND discord_id=?', (', '.join(v for v in values if v), server_id, player['discord_id']))  # nosec B608: column is selected from a fixed mapping
             if kind == 'class':
                 if new_name:
                     db.execute('UPDATE class_icons SET class_name=? WHERE server_id=? AND class_name=?', (new_name, server_id, old))

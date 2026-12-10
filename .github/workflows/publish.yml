@@ -1,0 +1,64 @@
+name: Publish
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to publish or retry
+        required: true
+permissions:
+  contents: write
+  packages: write
+concurrency:
+  group: publish
+  queue: max
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          fetch-depth: 0
+      - name: Verify release
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          python -c 'import os,re,tomllib; t=os.environ["TAG"]; v=tomllib.load(open("pyproject.toml","rb"))["project"]["version"]; assert re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+",t) and t == "v"+v; assert open("release_notes.md").readline().startswith("## ["+v+"]")'
+          git merge-base --is-ancestor HEAD origin/main
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push version
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          if docker manifest inspect "$image:$TAG" >/dev/null 2>&1; then
+            docker pull "$image:$TAG"
+          else
+            docker build -t "$image:$TAG" .
+            docker push "$image:$TAG"
+          fi
+      - name: Publish release and latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --notes-file release_notes.md --title "$TAG"
+          newest=$(git tag -l 'v*' --sort=-version:refname | head -n 1)
+          if [ "$TAG" = "$newest" ]; then
+            image="ghcr.io/${GITHUB_REPOSITORY,,}"
+            docker tag "$image:$TAG" "$image:latest"
+            docker push "$image:latest"
+          fi
+      - name: Review image retention
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CLEANUP_IMAGES: ${{ vars.CLEANUP_IMAGES }}
+        run: python scripts/cleanup_images.py

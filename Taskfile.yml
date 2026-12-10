@@ -54,3 +54,25 @@ tasks:
     desc: Run the Python test suite
     cmds:
       - python -m unittest discover -s tests -v
+
+  lint:
+    cmds:
+      - ruff check --isolated --select E9,F63,F7,F82 .
+
+  security:
+    cmds:
+      - bandit -q -r tournament_bot
+      - python scripts/audit_dependencies.py
+      - checkov -d . --framework dockerfile github_actions --skip-download --quiet --skip-check CKV_DOCKER_2,CKV_DOCKER_3
+
+  secrets:
+    cmds:
+      - gitleaks git --redact --log-opts="--all"
+
+  release-generate:
+    cmds:
+      - python scripts/release.py generate
+
+  release-check:
+    cmds:
+      - python scripts/release.py check
