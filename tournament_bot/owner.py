@@ -36,10 +36,13 @@ async def handle_owner(client, message):
         guild = next((g for g in client.guilds if g.id == server_id), None)
         if guild is None:
             return await message.channel.send('The bot is not in that server. Use !owner servers to see available IDs.')
-        definitions, icons, tournaments, role = SettingsService(client.repo).snapshot(server_id)
+        settings = SettingsService(client.repo)
+        definitions, icons, tournaments, role = settings.snapshot(server_id)
+        class_roles = settings.class_roles(server_id)
         lines = [f'Settings for {guild.name} ({server_id})', f'Bot admin role ID: {role or "None"}']
         for kind in ('class', 'role', 'guild', 'server'):
-            lines.append(f'{kind.title()}s: ' + (', '.join(name for k, name in definitions if k == kind) or 'None'))
+            names = (f'{name} ({class_roles.get(name) or "unassigned"})' if kind == 'class' else name for k, name in definitions if k == kind)
+            lines.append(f'{kind.title()}s: ' + (', '.join(names) or 'None'))
         lines.append('Class icons: ' + (', '.join(f'{name}: {emoji}' for name, emoji in icons) or 'None'))
         lines.append('Tournaments: ' + (', '.join(f'{name} (size {size}, {status})' for name, size, status in tournaments) or 'None'))
         content = discord.utils.escape_mentions('\n'.join(lines))

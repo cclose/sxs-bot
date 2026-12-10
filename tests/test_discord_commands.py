@@ -96,6 +96,43 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         preview = next(c for c in roulette.options if c.name == 'preview')
         mode = next(p for p in preview.options if p.name == 'mode')
         self.assertEqual([c.value for c in mode.choices], ['random', 'balanced'])
+        settings = next(c for c in remote if c.name == 'settings')
+        add = next(c for c in settings.options if c.name == 'add')
+        class_role = next(p for p in add.options if p.name == 'class_role')
+        self.assertEqual([c.value for c in class_role.choices], ['Healer', 'Fighter', 'Tank', 'Mage'])
+        assign = next(c for c in settings.options if c.name == 'class-role')
+        role_option = next(p for p in assign.options if p.name == 'class_role')
+        self.assertTrue(role_option.required)
+        self.assertEqual([c.value for c in role_option.choices], ['Healer', 'Fighter', 'Tank', 'Mage'])
+
+    async def test_add_class_requires_role_and_offers_existing_class_assignment(self):
+        ctx = interaction(manager=True)
+        add = self.bot.tree.get_command('settings').get_command('add')
+        with self.assertRaisesRegex(DomainError, 'Choose a class role'):
+            await add.callback(add.binding, ctx, 'class', 'Custom')
+        await add.callback(add.binding, ctx, 'class', 'Custom', class_role='Mage')
+        self.assertEqual(SettingsService(self.bot.repo).class_roles(1)['Custom'], 'Mage')
+        assign = self.bot.tree.get_command('settings').get_command('class-role')
+        await assign.callback(assign.binding, ctx, 'Custom', 'Healer')
+        self.assertEqual(SettingsService(self.bot.repo).class_roles(1)['Custom'], 'Healer')
+
+    async def test_class_icon_accepts_server_emoji_and_names(self):
+        ctx = interaction(manager=True)
+        ctx.guild = SimpleNamespace(emojis=[SimpleNamespace(id=123, name='SxS_Healz'),
+                                            SimpleNamespace(id=456, name='Animated')])
+        command = self.bot.tree.get_command('settings').get_command('class-icon')
+        for value, expected in [('SxS_Healz', 'SxS_Healz'), (':SxS_Healz:', 'SxS_Healz'),
+                                ('<:old_name:123>', 'SxS_Healz'), ('<a:Animated:456>', 'Animated')]:
+            with self.subTest(value=value):
+                await command.callback(command.binding, ctx, 'Sage', value)
+                self.assertEqual(SettingsService(self.bot.repo).icons(1)['sage'], expected)
+        for value in ('<:SxS_Healz:999>', '🩹', 'missing'):
+            with self.subTest(value=value):
+                with self.assertLogs('tournament_bot.commands', level='INFO') as logs:
+                    with self.assertRaisesRegex(DomainError, 'custom emoji from this Discord server'):
+                        await command.callback(command.binding, ctx, 'Sage', value)
+                self.assertNotIn(value, '\n'.join(logs.output))
+        self.assertEqual(SettingsService(self.bot.repo).icons(1)['sage'], 'Animated')
 
     async def test_old_remote_signature_is_rejected(self):
         # All command names match, but the mode option is stale/missing.

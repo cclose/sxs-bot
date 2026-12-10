@@ -7,6 +7,7 @@ from datetime import datetime
 from .models import DomainError, Player
 from .power import parse_power
 from .balancing import balance_teams, player_power
+from .class_roles import KNOWN_CLASS_ROLES, class_role
 
 
 class TournamentService:
@@ -97,7 +98,7 @@ class TeamService:
     def list_queue(self, server_id, tournament):
         with self.repo.read() as db:
             t = self._tournament(db, server_id, tournament)
-            rows = db.execute('SELECT q.player_id, p.game_name, p.character_class, p.roles, p.power, p.guild, p.server FROM queue q LEFT JOIN players p ON p.server_id=? AND p.discord_id=q.player_id WHERE q.tournament_id=? ORDER BY q.rowid', (server_id, t['id'])).fetchall()
+            rows = db.execute('SELECT q.player_id, p.game_name, p.character_class, p.roles, p.power, p.guild, p.server, c.class_role FROM queue q LEFT JOIN players p ON p.server_id=? AND p.discord_id=q.player_id LEFT JOIN class_role_assignments c ON c.server_id=p.server_id AND c.class_name=p.character_class WHERE q.tournament_id=? ORDER BY q.rowid', (server_id, t['id'])).fetchall()
             return [dict(r) for r in rows]
 
     def create_team(self, server_id, tournament, name, captain_id):
@@ -170,7 +171,7 @@ class TeamService:
             raise DomainError('Roulette mode must be random or balanced.')
         with self.repo.transaction() as db:
             t = self._tournament(db, server_id, tournament)
-            rows = db.execute('SELECT q.player_id, p.character_class, p.roles, p.power FROM queue q LEFT JOIN players p ON p.server_id=? AND p.discord_id=q.player_id WHERE q.tournament_id=? ORDER BY q.rowid', (server_id, t['id'])).fetchall()
+            rows = db.execute('SELECT q.player_id, p.roles, p.power, c.class_role FROM queue q LEFT JOIN players p ON p.server_id=? AND p.discord_id=q.player_id LEFT JOIN class_role_assignments c ON c.server_id=p.server_id AND c.class_name=p.character_class WHERE q.tournament_id=? ORDER BY q.rowid', (server_id, t['id'])).fetchall()
             players = [r['player_id'] for r in rows]
             size = t['team_size']
             count = len(players) // size
@@ -178,12 +179,14 @@ class TeamService:
                 raise DomainError('Not enough queued players for a complete team.')
             rng = random.SystemRandom()
             rng.shuffle(players)
-            selected, remaining = players[:count * size], players[count * size:]
             if mode == 'balanced':
-                profiles = {r['player_id']: ((r['character_class'] or '').strip().casefold(),
+                profiles = {r['player_id']: ((r['class_role'] or '').casefold(),
                             {role.strip().casefold() for role in (r['roles'] or '').split(',') if role.strip()}, player_power(r['power'])) for r in rows}
-                groups = self.balancing_strategy(selected, profiles, size, rng)
+                groups = self.balancing_strategy(players, profiles, size, rng)
+                selected = {player for group in groups for player in group}
+                remaining = [player for player in players if player not in selected]
             else:
+                selected, remaining = players[:count * size], players[count * size:]
                 groups = [selected[i:i + size] for i in range(0, len(selected), size)]
             db.execute('INSERT OR REPLACE INTO previews VALUES(?,?)', (t['id'], json.dumps(groups)))
             return groups, remaining
@@ -230,6 +233,7 @@ class SettingsService:
                 return
             for kind, names in self.DEFAULTS.items():
                 db.executemany('INSERT INTO definitions VALUES(?,?,?)', [(server_id, kind, n) for n in names])
+            db.executemany('INSERT INTO class_role_assignments VALUES(?,?,?)', [(server_id, name, KNOWN_CLASS_ROLES[name]) for name in self.DEFAULTS['class']])
             db.executemany('INSERT INTO class_icons VALUES(?,?,?)', [(server_id, c, e) for c, e in [('Knight','SxS_Tank'), ('Sorceror','SxS_Staff'), ('Duelist','SxS_Sword'), ('Sage','SxS_Healz')]])
             db.executemany('INSERT INTO tournaments(server_id,name,team_size) VALUES(?,?,4)', [(server_id, '4v4'), (server_id, 'Nexus')])
 
@@ -242,11 +246,16 @@ class SettingsService:
                 return [r[0] for r in db.execute('SELECT name FROM tournaments WHERE server_id=? ORDER BY name', (server_id,))]
             return [r[0] for r in db.execute('SELECT name FROM definitions WHERE server_id=? AND kind=? ORDER BY name', (server_id, kind))]
 
-    def add(self, server_id, kind, name, size=None, actor_id=None):
+    def add(self, server_id, kind, name, size=None, actor_id=None, class_role_name=None):
         self.seed(server_id)
         name = name.strip()
         if kind not in self.KINDS or not name or len(name) > 100:
             raise DomainError('Choose a definition type and a name of 1–100 characters.')
+        role = class_role(class_role_name)
+        if kind == 'class' and role is None:
+            raise DomainError('Choose a class role: Healer, Fighter, Tank, or Mage.')
+        if kind != 'class' and class_role_name is not None:
+            raise DomainError('Class role is only used when adding a class.')
         try:
             with self.repo.transaction() as db:
                 if kind == 'tournament':
@@ -257,6 +266,9 @@ class SettingsService:
                     if kind == 'role' and db.execute("SELECT count(*) FROM definitions WHERE server_id=? AND kind='role'", (server_id,)).fetchone()[0] >= 25:
                         raise DomainError('Discord role menus support at most 25 roles.')
                     db.execute('INSERT INTO definitions VALUES(?,?,?)', (server_id, kind, name))
+                    if kind == 'class':
+                        db.execute('INSERT INTO class_role_assignments VALUES(?,?,?)', (server_id, name, role))
+                        db.execute('DELETE FROM previews WHERE tournament_id IN (SELECT id FROM tournaments WHERE server_id=?)', (server_id,))
                 db.execute('INSERT INTO audit_events(event_type,actor_id,server_id) VALUES(?,?,?)', ('settings_update', actor_id, server_id))
         except sqlite3.IntegrityError:
             raise DomainError('That definition already exists.')
@@ -293,12 +305,34 @@ class SettingsService:
             if kind == 'class':
                 if new_name:
                     db.execute('UPDATE class_icons SET class_name=? WHERE server_id=? AND class_name=?', (new_name, server_id, old))
+                    db.execute('UPDATE class_role_assignments SET class_name=? WHERE server_id=? AND class_name=?', (new_name, server_id, old))
                 else:
                     db.execute('DELETE FROM class_icons WHERE server_id=? AND class_name=?', (server_id, old))
+                    db.execute('DELETE FROM class_role_assignments WHERE server_id=? AND class_name=?', (server_id, old))
+                db.execute('DELETE FROM previews WHERE tournament_id IN (SELECT id FROM tournaments WHERE server_id=?)', (server_id,))
             if new_name:
                 db.execute('UPDATE definitions SET name=? WHERE server_id=? AND kind=? AND name=?', (new_name, server_id, kind, old))
             else:
                 db.execute('DELETE FROM definitions WHERE server_id=? AND kind=? AND name=?', (server_id, kind, old))
+            db.execute('INSERT INTO audit_events(event_type,actor_id,server_id) VALUES(?,?,?)', ('settings_update', actor_id, server_id))
+
+    def class_roles(self, server_id):
+        self.seed(server_id)
+        with self.repo.read() as db:
+            rows = db.execute("SELECT d.name, c.class_role FROM definitions d LEFT JOIN class_role_assignments c ON c.server_id=d.server_id AND c.class_name=d.name WHERE d.server_id=? AND d.kind='class' ORDER BY d.name", (server_id,))
+            return {row['name']: row['class_role'] for row in rows}
+
+    def set_class_role(self, server_id, name, role, actor_id=None):
+        self.seed(server_id)
+        role = class_role(role)
+        if role is None:
+            raise DomainError('Choose a class role: Healer, Fighter, Tank, or Mage.')
+        with self.repo.transaction() as db:
+            row = db.execute("SELECT name FROM definitions WHERE server_id=? AND kind='class' AND name=?", (server_id, name)).fetchone()
+            if not row:
+                raise DomainError('Class not found.')
+            db.execute('INSERT INTO class_role_assignments VALUES(?,?,?) ON CONFLICT(server_id,class_name) DO UPDATE SET class_role=excluded.class_role', (server_id, row['name'], role))
+            db.execute('DELETE FROM previews WHERE tournament_id IN (SELECT id FROM tournaments WHERE server_id=?)', (server_id,))
             db.execute('INSERT INTO audit_events(event_type,actor_id,server_id) VALUES(?,?,?)', ('settings_update', actor_id, server_id))
 
     def set_team_size(self, server_id, tournament, size, actor_id=None):

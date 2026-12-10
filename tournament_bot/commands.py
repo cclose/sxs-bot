@@ -1,4 +1,5 @@
 import logging
+import re
 from typing import Literal
 
 import discord
@@ -286,6 +287,8 @@ class RouletteCommands(Group):
             queued = {p['player_id']: p for p in self.service.list_queue(interaction.guild_id, tournament)}
             if any(player_power(queued[p]['power']) is None for group in groups for p in group):
                 lines.append('Warning: some players have missing or invalid power, so power balance is incomplete.')
+            if any(not queued[p]['class_role'] for group in groups for p in group):
+                lines.append('Warning: some players have an unknown class role; assign their class with /settings class-role.')
         await interaction.response.send_message(f'**{mode.title()} preview**\n' + '\n'.join(lines) + f'\nRemaining in queue: {mentions(remaining)}', ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
     @app_commands.command(name='confirm', description='Create the previewed teams (bot admin only)')
@@ -358,13 +361,24 @@ class SettingsCommands(Group):
     @app_commands.command(name='list', description='List configured definitions')
     async def list_definitions(self, interaction: discord.Interaction, kind: str):
         await require_settings_manager(interaction)
-        await interaction.response.send_message(', '.join(self.settings.names(interaction.guild_id, kind)) or 'No definitions.', ephemeral=True)
+        if kind == 'class':
+            classes = self.settings.class_roles(interaction.guild_id)
+            result = ', '.join(f'{name} ({role or "unassigned"})' for name, role in classes.items())
+        else:
+            result = ', '.join(self.settings.names(interaction.guild_id, kind))
+        await interaction.response.send_message(result or 'No definitions.', ephemeral=True)
 
     @app_commands.command(name='add', description='Add a definition or tournament pool')
-    async def add(self, interaction: discord.Interaction, kind: str, name: str, team_size: int = None):
+    async def add(self, interaction: discord.Interaction, kind: str, name: str, team_size: int = None, class_role: Literal['Healer', 'Fighter', 'Tank', 'Mage'] = None):
         await require_settings_manager(interaction)
-        self.settings.add(interaction.guild_id, kind, name, team_size, actor_id=interaction.user.id)
+        self.settings.add(interaction.guild_id, kind, name, team_size, actor_id=interaction.user.id, class_role_name=class_role)
         await interaction.response.send_message('Definition added.', ephemeral=True)
+
+    @app_commands.command(name='class-role', description='Assign a class role to an existing class')
+    async def class_role(self, interaction: discord.Interaction, character_class: str, class_role: Literal['Healer', 'Fighter', 'Tank', 'Mage']):
+        await require_settings_manager(interaction)
+        self.settings.set_class_role(interaction.guild_id, character_class, class_role, actor_id=interaction.user.id)
+        await interaction.response.send_message('Class role saved.', ephemeral=True)
 
     @app_commands.command(name='rename', description='Rename a definition')
     async def rename(self, interaction: discord.Interaction, kind: str, name: str, new_name: str):
@@ -395,13 +409,26 @@ class SettingsCommands(Group):
             db.execute('INSERT INTO audit_events(event_type,actor_id,server_id) VALUES(?,?,?)', ('settings_update', interaction.user.id, interaction.guild_id))
         await interaction.response.send_message(f'Bot admin role set to {role.mention}.' if role else 'Bot admin role cleared.', ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
-    @app_commands.command(name='class-icon', description='Set a class emoji name')
+    @app_commands.command(name='class-icon', description='Set a class icon using a server emoji or its name')
     async def class_icon(self, interaction: discord.Interaction, character_class: str, emoji: str):
         await require_settings_manager(interaction)
-        emoji = emoji.strip().strip(':')
-        if not discord.utils.get(interaction.guild.emojis, name=emoji):
-            raise DomainError('That emoji name was not found in this Discord server.')
-        self.settings.set_icon(interaction.guild_id, character_class, emoji, actor_id=interaction.user.id)
+        value = emoji.strip()
+        custom = re.fullmatch(r'<a?:[A-Za-z0-9_]{2,32}:(\d{1,20})>', value)
+        name = re.fullmatch(r':?([A-Za-z0-9_]{2,32}):?', value)
+        if custom:
+            input_type = 'custom_emoji'
+            matched = discord.utils.get(interaction.guild.emojis, id=int(custom.group(1)))
+        elif name:
+            input_type = 'name'
+            matched = discord.utils.get(interaction.guild.emojis, name=name.group(1))
+        else:
+            input_type = 'other'
+            matched = None
+        log.info('Class icon lookup server_id=%s user_id=%s input_type=%s matched=%s',
+                 interaction.guild_id, interaction.user.id, input_type, bool(matched))
+        if not matched:
+            raise DomainError('Use a custom emoji from this Discord server or its name (for example, SxS_Healz).')
+        self.settings.set_icon(interaction.guild_id, character_class, matched.name, actor_id=interaction.user.id)
         await interaction.response.send_message('Class icon saved.', ephemeral=True)
 
     @app_commands.command(name='team-size', description='Change a tournament pool team size')
@@ -497,3 +524,4 @@ class TestCommands(Group):
 
 TestCommands.add_player.autocomplete('tournament')(tournament_autocomplete)
 SettingsCommands.class_icon.autocomplete('character_class')(profile_choices('class'))
+SettingsCommands.class_role.autocomplete('character_class')(profile_choices('class'))

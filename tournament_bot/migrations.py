@@ -1,9 +1,18 @@
 """Ordered, transactional schema upgrades for the SQLite database."""
 
+from .class_roles import KNOWN_CLASS_ROLES
+
 MIGRATIONS = (
     (1, (
         'CREATE TABLE IF NOT EXISTS user_preferences (discord_id INTEGER PRIMARY KEY, server_id INTEGER)',
         "CREATE TABLE IF NOT EXISTS audit_events (id INTEGER PRIMARY KEY, timestamp TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), event_type TEXT NOT NULL, actor_id INTEGER, server_id INTEGER, reference TEXT)",
+    )),
+    (2, (
+        "CREATE TABLE IF NOT EXISTS class_roles (name TEXT PRIMARY KEY COLLATE NOCASE CHECK(name IN ('Healer','Fighter','Tank','Mage')))",
+        "INSERT OR IGNORE INTO class_roles(name) VALUES ('Healer'), ('Fighter'), ('Tank'), ('Mage')",
+        'CREATE TABLE IF NOT EXISTS class_role_assignments (server_id INTEGER NOT NULL, class_name TEXT NOT NULL COLLATE NOCASE, class_role TEXT NOT NULL REFERENCES class_roles(name), PRIMARY KEY(server_id, class_name))',
+        *(f"INSERT OR IGNORE INTO class_role_assignments SELECT server_id, name, '{role}' FROM definitions WHERE kind='class' AND name='{name}' COLLATE NOCASE" for name, role in KNOWN_CLASS_ROLES.items()),
+        'DELETE FROM previews',
     )),
 )
 

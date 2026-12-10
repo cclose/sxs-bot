@@ -38,12 +38,12 @@ class NewFeatureTests(unittest.TestCase):
         self.assertEqual(PlayerService(self.repo).get_player(1, 42).game_name, 'example')
         self.assertIn('4v4', settings.names(1, 'tournament'))
         with self.repo.read() as db:
-            self.assertEqual(db.execute('SELECT count(*) FROM schema_migrations').fetchone()[0], 1)
+            self.assertEqual(db.execute('SELECT count(*) FROM schema_migrations').fetchone()[0], 2)
 
     def test_migration_failure_rolls_back(self):
         db = sqlite3.connect(self.path)
         self.addCleanup(db.close)
-        with patch('tournament_bot.migrations.MIGRATIONS', ((2, ('CREATE TABLE temporary_test (id INTEGER)', 'INVALID SQL')),)):
+        with patch('tournament_bot.migrations.MIGRATIONS', ((3, ('CREATE TABLE temporary_test (id INTEGER)', 'INVALID SQL')),)):
             with self.assertRaises(sqlite3.OperationalError):
                 migrate(db)
         self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='temporary_test'").fetchone())

@@ -34,3 +34,26 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(self.teams.list_queue(1, 'Nexus'), [])
         self.assertEqual(self.teams.list_teams(1, '4v4')[0].players, [])
         self.assertIsNone(self.teams.list_teams(1, '4v4')[0].captain_id)
+
+    def test_class_role_required_and_survives_rename(self):
+        with self.assertRaises(DomainError):
+            self.settings.add(1, 'class', 'Custom')
+        with self.assertRaises(DomainError):
+            self.settings.add(1, 'class', 'Custom', class_role_name='Other')
+        self.settings.add(1, 'class', 'Custom', class_role_name='fighter')
+        self.settings.change(1, 'class', 'Custom', new_name='Renamed')
+        self.assertEqual(self.settings.class_roles(1)['Renamed'], 'Fighter')
+        self.assertNotIn('Renamed', self.settings.class_roles(2))
+        self.settings.change(1, 'class', 'Renamed')
+        self.assertNotIn('Renamed', self.settings.class_roles(1))
+
+    def test_class_role_change_invalidates_only_server_previews(self):
+        self.settings.seed(2)
+        for server in (1, 2):
+            for player in range(4):
+                self.teams.join_queue(server, '4v4', player + 1)
+            self.teams.preview(server, '4v4', 'balanced')
+        self.settings.set_class_role(1, 'Knight', 'Mage', actor_id=123)
+        with self.assertRaises(DomainError):
+            self.teams.confirm(1, '4v4')
+        self.assertEqual(len(self.teams.confirm(2, '4v4')), 1)

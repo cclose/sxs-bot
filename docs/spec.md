@@ -72,4 +72,4 @@ A server admin can create a four-person tournament; players can create profiles 
 
 Players select a shared Discord server with `/preferences server` and can inspect it with `/preferences show`. `/profiles list` summarizes profiles across shared servers. Profile set, show, and role selection, team listing, and the guide work in DMs after membership verification. Server profiles remain separate, and queue and team mutations stay in server channels.
 
-Balanced roulette considers known power totals first, followed by role coverage and class variety; unknown power is reported in the preview. The application owner has private DM-only text commands for status, servers, statistics, and audit access, including confirmed archival.
+Balanced roulette uses the server's class-role assignments to form teams with one Tank, one Healer, and Fighter or Mage players in remaining slots when available. Within those formations it favors even known power totals, then preferred-role coverage. Missing power or class roles are reported in the preview. The application owner has private DM-only text commands for status, servers, statistics, and audit access, including confirmed archival.
