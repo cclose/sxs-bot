@@ -96,21 +96,28 @@ class TeamService:
     def _invalidate(db, tournament_id):
         db.execute('DELETE FROM previews WHERE tournament_id=?', (tournament_id,))
 
-    def join_queue(self, server_id, tournament, player_id):
+    @staticmethod
+    def _authorize_target(actor_id, player_id, is_admin):
+        if actor_id != player_id and not is_admin:
+            raise DomainError('You need bot admin access to act for another player.')
+
+    def join_queue(self, server_id, tournament, player_id, *, actor_id=None, is_admin=False):
+        self._authorize_target(player_id if actor_id is None else actor_id, player_id, is_admin)
         with self.repo.transaction() as db:
             t = self._tournament(db, server_id, tournament)
             if db.execute('SELECT 1 FROM members WHERE tournament_id=? AND player_id=?', (t['id'], player_id)).fetchone():
-                raise DomainError('You are already on a team for this tournament.')
+                raise DomainError('That player is already on a team for this tournament.')
             if db.execute('INSERT OR IGNORE INTO queue VALUES(?,?)', (t['id'], player_id)).rowcount:
                 self._invalidate(db, t['id'])
             else:
-                raise DomainError('You are already in the queue.')
+                raise DomainError('That player is already in the queue.')
 
-    def leave_queue(self, server_id, tournament, player_id):
+    def leave_queue(self, server_id, tournament, player_id, *, actor_id=None, is_admin=False):
+        self._authorize_target(player_id if actor_id is None else actor_id, player_id, is_admin)
         with self.repo.transaction() as db:
             t = self._tournament(db, server_id, tournament)
             if not db.execute('DELETE FROM queue WHERE tournament_id=? AND player_id=?', (t['id'], player_id)).rowcount:
-                raise DomainError('You are not in the queue.')
+                raise DomainError('That player is not in the queue.')
             self._invalidate(db, t['id'])
 
     def list_queue(self, server_id, tournament):
@@ -119,19 +126,21 @@ class TeamService:
             rows = db.execute('SELECT q.player_id, p.game_name, p.character_class, p.roles, p.power, p.guild, p.server, c.class_role FROM queue q LEFT JOIN players p ON p.server_id=? AND p.discord_id=q.player_id LEFT JOIN class_role_assignments c ON c.server_id=p.server_id AND c.class_name=p.character_class WHERE q.tournament_id=? ORDER BY q.rowid', (server_id, t['id'])).fetchall()
             return [dict(r) for r in rows]
 
-    def create_team(self, server_id, tournament, name, captain_id):
+    def create_team(self, server_id, tournament, name, captain_id, *, actor_id=None, is_admin=False):
+        actor_id = captain_id if actor_id is None else actor_id
+        self._authorize_target(actor_id, captain_id, is_admin)
         if not name.strip():
             raise DomainError('Team name cannot be empty.')
         with self.repo.transaction() as db:
             t = self._tournament(db, server_id, tournament)
             if db.execute('SELECT 1 FROM members WHERE tournament_id=? AND player_id=?', (t['id'], captain_id)).fetchone():
-                raise DomainError('You are already on a team for this tournament.')
+                raise DomainError('That player is already on a team for this tournament.')
             try:
                 cur = db.execute('INSERT INTO teams(tournament_id,name,captain_id) VALUES(?,?,?)', (t['id'], name.strip(), captain_id))
             except sqlite3.IntegrityError:
                 raise DomainError('A team with that name already exists.')
             db.execute('INSERT INTO members VALUES(?,?,?)', (t['id'], cur.lastrowid, captain_id))
-            db.execute('INSERT INTO audit_events(event_type,actor_id,server_id,reference) VALUES(?,?,?,?)', ('team_created', captain_id, server_id, str(cur.lastrowid)))
+            db.execute('INSERT INTO audit_events(event_type,actor_id,server_id,reference) VALUES(?,?,?,?)', ('team_created', actor_id, server_id, str(cur.lastrowid)))
             if db.execute('DELETE FROM queue WHERE tournament_id=? AND player_id=?', (t['id'], captain_id)).rowcount:
                 self._invalidate(db, t['id'])
 

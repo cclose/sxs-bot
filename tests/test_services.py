@@ -59,6 +59,22 @@ class ServiceTests(unittest.TestCase):
         self.teams.add_player(1, 'Nexus', 2, 3)
         self.assertEqual(self.teams.list_teams(1, 'Nexus')[0].captain_id, 2)
 
+    def test_admin_queue_and_create_for_another_player(self):
+        with self.assertRaisesRegex(DomainError, 'bot admin'):
+            self.teams.join_queue(1, 'Nexus', 2, actor_id=1)
+        self.teams.join_queue(1, 'Nexus', 2, actor_id=1, is_admin=True)
+        with self.assertRaisesRegex(DomainError, 'bot admin'):
+            self.teams.leave_queue(1, 'Nexus', 2, actor_id=1)
+        with self.assertRaisesRegex(DomainError, 'bot admin'):
+            self.teams.create_team(1, 'Nexus', 'A', 2, actor_id=1)
+        self.teams.create_team(1, 'Nexus', 'A', 2, actor_id=1, is_admin=True)
+        team = self.teams.list_teams(1, 'Nexus')[0]
+        self.assertEqual((team.captain_id, team.players), (2, [2]))
+        self.assertEqual(self.teams.list_queue(1, 'Nexus'), [])
+        with self.repo.read() as db:
+            event = db.execute("SELECT actor_id FROM audit_events WHERE event_type='team_created'").fetchone()
+        self.assertEqual(event['actor_id'], 1)
+
     def test_balanced_roulette_spreads_roles_and_preserves_preview(self):
         players = PlayerService(self.repo)
         for player_id, cls, role in [(1, 'Sage', 'Healer'), (2, 'Sage', 'Healer'),

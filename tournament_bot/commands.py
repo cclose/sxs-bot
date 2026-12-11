@@ -269,14 +269,23 @@ class QueueCommands(Group):
         self.settings = SettingsService(service.repo)
 
     @app_commands.command(name='join', description='Join a tournament queue')
-    async def join(self, interaction: discord.Interaction, tournament: str):
-        self.service.join_queue(interaction.guild_id, tournament, interaction.user.id)
-        await interaction.response.send_message(f'{interaction.user.mention} joined the queue.')
+    @app_commands.describe(player='Another player (bot admins only)')
+    async def join(self, interaction: discord.Interaction, tournament: str, player: discord.Member = None):
+        target = player or interaction.user
+        is_admin = target.id != interaction.user.id and await admin(interaction)
+        if getattr(target, 'bot', False):
+            raise DomainError('Bots cannot join queues.')
+        self.service.join_queue(interaction.guild_id, tournament, target.id, actor_id=interaction.user.id, is_admin=is_admin)
+        await interaction.response.send_message(f'{target.mention} joined the queue.')
 
     @app_commands.command(name='leave', description='Leave a tournament queue')
-    async def leave(self, interaction: discord.Interaction, tournament: str):
-        self.service.leave_queue(interaction.guild_id, tournament, interaction.user.id)
-        await interaction.response.send_message('You left the queue.', ephemeral=True)
+    @app_commands.describe(player='Another player (bot admins only)')
+    async def leave(self, interaction: discord.Interaction, tournament: str, player: discord.Member = None):
+        target = player or interaction.user
+        is_admin = target.id != interaction.user.id and await admin(interaction)
+        self.service.leave_queue(interaction.guild_id, tournament, target.id, actor_id=interaction.user.id, is_admin=is_admin)
+        message = 'You left the queue.' if target.id == interaction.user.id else f'{target.mention} was removed from the queue.'
+        await interaction.response.send_message(message, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
     @app_commands.command(name='list', description='List queued players')
     async def list_queue(self, interaction: discord.Interaction, tournament: str):
@@ -292,10 +301,19 @@ class TeamCommands(Group):
         self.service = service
         self.settings = SettingsService(service.repo)
 
-    @app_commands.command(name='create', description='Create a team and become its captain')
-    async def create(self, interaction: discord.Interaction, tournament: str, name: str):
-        self.service.create_team(interaction.guild_id, tournament, name, interaction.user.id)
-        await interaction.response.send_message(f'{interaction.user.mention} created team **{discord.utils.escape_markdown(name)}**.')
+    @app_commands.command(name='create', description='Create a team')
+    @app_commands.describe(player='Team captain (bot admins only when another player)')
+    async def create(self, interaction: discord.Interaction, tournament: str, name: str, player: discord.Member = None):
+        target = player or interaction.user
+        is_admin = target.id != interaction.user.id and await admin(interaction)
+        if getattr(target, 'bot', False):
+            raise DomainError('Bots cannot join teams.')
+        self.service.create_team(interaction.guild_id, tournament, name, target.id, actor_id=interaction.user.id, is_admin=is_admin)
+        if target.id == interaction.user.id:
+            message = f'{target.mention} created team **{discord.utils.escape_markdown(name)}**.'
+        else:
+            message = f'Team **{discord.utils.escape_markdown(name)}** was created with {target.mention} as captain.'
+        await interaction.response.send_message(message)
 
     @app_commands.command(name='add', description='Add a player to your team')
     async def add(self, interaction: discord.Interaction, tournament: str, player: discord.Member, team: str = None):
