@@ -30,6 +30,51 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         self.bot = TournamentBot(self.tmp.name + '/db')
         self.bot.application_info = AsyncMock(return_value=SimpleNamespace(team=None, owner=SimpleNamespace(id=999)))
 
+    async def test_admin_can_manage_queue_and_create_team_for_player(self):
+        from tournament_bot.services import TeamService
+        SettingsService(self.bot.repo).seed(1)
+        queue = self.bot.tree.get_command('queue')
+        team = self.bot.tree.get_command('team')
+        player = SimpleNamespace(id=11, mention='<@11>', bot=False)
+        ctx = interaction(manager=True)
+        ctx.client = self.bot
+        for command in (queue.get_command('join'), queue.get_command('leave'), team.get_command('create')):
+            option = next(p for p in command.to_dict(self.bot.tree)['options'] if p['name'] == 'player')
+            self.assertFalse(option.get('required', False))
+        join = queue.get_command('join')
+        leave = queue.get_command('leave')
+        create = team.get_command('create')
+        denied = interaction()
+        denied.client = self.bot
+        with self.assertRaisesRegex(DomainError, 'bot admin'):
+            await join.callback(join.binding, denied, '4v4', player)
+        await join.callback(join.binding, ctx, '4v4', player)
+        with self.assertRaisesRegex(DomainError, 'bot admin'):
+            await leave.callback(leave.binding, denied, '4v4', player)
+        await leave.callback(leave.binding, ctx, '4v4', player)
+        await join.callback(join.binding, ctx, '4v4', player)
+        with self.assertRaisesRegex(DomainError, 'bot admin'):
+            await create.callback(create.binding, denied, '4v4', 'Example', player)
+        await create.callback(create.binding, ctx, '4v4', 'Example', player)
+        teams = TeamService(self.bot.repo)
+        self.assertEqual(teams.list_teams(1, '4v4')[0].captain_id, 11)
+        self.assertEqual(teams.list_queue(1, '4v4'), [])
+        add = team.get_command('add')
+        remove = team.get_command('remove')
+        captain = team.get_command('captain')
+        other = SimpleNamespace(id=12, mention='<@12>', bot=False)
+        with self.assertRaisesRegex(DomainError, 'Only bot admins'):
+            await add.callback(add.binding, denied, '4v4', other, 'Example')
+        await add.callback(add.binding, ctx, '4v4', other, 'Example')
+        with self.assertRaisesRegex(DomainError, 'bot admin'):
+            await captain.callback(captain.binding, denied, '4v4', 'Example', other)
+        await captain.callback(captain.binding, ctx, '4v4', 'Example', other)
+        await remove.callback(remove.binding, ctx, '4v4', player, 'Example')
+        self.assertEqual(teams.list_teams(1, '4v4')[0].captain_id, 12)
+        self.assertEqual(teams.list_teams(1, '4v4')[0].players, [12])
+        with self.assertRaisesRegex(DomainError, 'Bots'):
+            await join.callback(join.binding, ctx, '4v4', SimpleNamespace(id=12, bot=True))
+
     async def test_guide_matches_server_and_dm_contexts(self):
         guide = self.bot.tree.get_command('guide')
         server = interaction()
